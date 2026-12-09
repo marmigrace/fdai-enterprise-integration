@@ -28,10 +28,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Standards baseline (report only)
-        uses: marmigrace/engineering-standards@1cd03701568359c94469fabb2981456093c41048 # main 2026-12-09, baseline 2026.12 (untagged)
+        uses: marmigrace/engineering-standards@7a2f95aa2b99b7709745c22bf4b23f5ec3f12e62 # baseline-2026.12
         with:
           tiers: core,code,ai
           fail-on-findings: "false"  # report only until findings are fixed or excepted
       - name: Linked issue
         if: ${{ !cancelled() }}
-        uses: marmigrace/engineering-standards/actions/linked-issue@1cd03701568359c94469fabb2981456093c41048 # main 2026-12-09, baseline 2026.12 (untagged)
+        uses: marmigrace/engineering-standards/actions/linked-issue@7a2f95aa2b99b7709745c22bf4b23f5ec3f12e62 # baseline-2026.12
