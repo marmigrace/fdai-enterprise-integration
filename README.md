@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-  <img src="assets/readme/hero-light.svg" width="100%" alt="Enterprise Integration, part of the Forward-Deployed AI Lab: event-driven contract processing between a simulated contract source and a legal workflow system. Proposal, no code yet. A CloudEvent lands in an inbox, is extracted and validated, routes to review when confidence is low, and is delivered idempotently with an audit trail.">
+  <img src="assets/readme/hero-light.svg" width="100%" alt="Enterprise Integration, part of the Forward-Deployed AI Lab: event-driven contract processing between a simulated contract source and a legal workflow system. A CloudEvent lands in an inbox, is extracted and validated, routes to review when confidence is low, and is delivered idempotently with an audit trail.">
 </picture>
 
 <h1 align="center">Enterprise Integration</h1>
@@ -21,7 +21,9 @@
   <a href="#part-of-the-forward-deployed-ai-lab">The lab</a>
 </p>
 
-**Event-driven contract processing between a simulated contract source and a legal workflow system.**
+**Contracts flow from source to legal workflow exactly as often as they should, and every step is audited.**
+
+*Where it's heading:* event-driven integration that stays correct when messages repeat, arrive late or fail halfway.
 
 > **Status:** architecture and contract proposal; nothing is implemented yet. Target organisation `forward-deployed-ai-lab`; current owner `marmigrace`. Everything below is the plan, not a result.
 
@@ -121,4 +123,4 @@ Nine small, honest projects that show how AI gets deployed inside an enterprise:
 
 ---
 
-<p align="center"><sub>Built by <a href="https://github.com/marmigrace">Marmi</a>: AI does the heavy lifting, plain code says pass or fail, and a person signs off.</sub></p>
+<p align="center"><a href="https://github.com/marmigrace"><img src="assets/readme/avatar.png" width="64" height="64" alt="Marmi's avatar"></a><br><sub>Built by <a href="https://github.com/marmigrace">Marmi</a>: AI does the heavy lifting, plain code says pass or fail, and a person signs off.</sub></p>
