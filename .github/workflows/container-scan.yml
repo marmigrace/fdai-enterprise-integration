@@ -1,5 +1,6 @@
 name: Container scan
-on: [push, pull_request]
+on:
+  workflow_dispatch:  # Actions minimum (2026-12): by hand only
 permissions: {contents: read}
 jobs:
   scan:
