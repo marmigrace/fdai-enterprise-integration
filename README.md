@@ -12,26 +12,33 @@
   <img src="https://img.shields.io/badge/project-Enterprise%20Integration-5B6773?style=flat-square" alt="Project: Enterprise Integration">
 </p>
 
-<p align="center">
-  <a href="#why-this-exists">Why</a> ·
-  <a href="#how-it-will-work">How it works</a> ·
-  <a href="#guardrails">Guardrails</a> ·
-  <a href="#roadmap">Roadmap</a> ·
-  <a href="#repository-map">Map</a> ·
-  <a href="#part-of-the-forward-deployed-ai-lab">The lab</a>
-</p>
+**Classic enterprise integration patterns for events, routing, transformation and reliable delivery, with an audit trail.**
 
-**Enterprise integration, done properly: classic integration patterns for events, routing, transformation and reliable delivery, with an audit trail.**
+It's heading towards a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow.
 
-*Where it's heading:* a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow.
+**Status:** Active. The architecture and contracts are a proposal and nothing is implemented yet.
 
-> **Status:** architecture and contract proposal; nothing is implemented yet. Target organisation `forward-deployed-ai-lab`; current owner `marmigrace`. Everything below is the plan, not a result.
+The target organisation is `forward-deployed-ai-lab` and the current owner is `marmigrace`. Everything below is a plan.
+
+## Contents
+
+- [Why this exists](#why-this-exists)
+- [How it will work](#how-it-will-work)
+- [Guardrails](#guardrails)
+- [Planned stack](#planned-stack)
+- [Roadmap](#roadmap)
+- [Getting started](#getting-started)
+- [Repository map](#repository-map)
+- [Under the hood](#under-the-hood)
+- [Contributing](#contributing)
+- [Licence](#licence)
+- [Part of the Forward-Deployed AI Lab](#part-of-the-forward-deployed-ai-lab)
 
 ## Why this exists
 
-Integration demos usually pretend messages arrive exactly once and in order. Real ones don't: events repeat, arrive late, and fail halfway, and the extraction step is sometimes simply unsure.
+Integration demos usually pretend messages arrive exactly once and in order. Real ones don't. Events repeat, arrive late and fail halfway. The extraction step is sometimes unsure.
 
-This project is built for the real world. It assumes at-least-once delivery, makes every consumer idempotent, routes low-confidence extraction to a person, and keeps a complete audit trail from inbox to destination.
+This project will assume at-least-once delivery and make every consumer idempotent. It will route low-confidence extraction to a person and keep a complete audit trail from inbox to destination.
 
 ## How it will work
 
@@ -50,21 +57,48 @@ flowchart LR
     class F ok
 ```
 
-**First slice:** One synthetic contract event through inbox, extraction, confidence review, transformation, destination API and audit, plus duplicate, out-of-order, dead-letter and destination-failure tests.
+The first slice will take one synthetic contract event through inbox, extraction, confidence review, transformation, destination API and audit. It will add duplicate, out-of-order, dead-letter and destination-failure tests.
 
 ## Guardrails
 
-- Delivery is at-least-once with idempotent consumers; never claim exactly-once.
-- Deduplicate by event ID plus document version; optimistic concurrency.
+- Delivery is at-least-once with idempotent consumers. Never claim exactly-once.
+- Deduplicate by event ID plus document version, with optimistic concurrency.
 - Bounded exponential retry with jitter, dead-letter inspection and replay.
 - Correlation and causation IDs on every record.
-- Synthetic contract records only; Entra ID and managed identities in Azure, secrets in Key Vault.
+- Synthetic contract records only. Entra ID and managed identities in Azure, secrets in Key Vault.
 
 ## Planned stack
 
-Python 3.12 · Azure Functions · FastAPI simulators · Service Bus · PostgreSQL · CloudEvents 1.0 · JSON Schema · Bicep · Docker Compose
+Python 3.12, Azure Functions, FastAPI simulators, Service Bus, PostgreSQL, CloudEvents 1.0, JSON Schema, Bicep and Docker Compose.
 
-Review the architecture, ADRs, contracts, threat model and milestones before implementing.
+## Roadmap
+
+| | Milestone |
+|---|---|
+| **M1** | Review architecture/contracts: approve CloudEvent schema, database records, idempotency/version rules, trust boundaries, and ADRs |
+| **M2** | Local foundation: configure Functions, Compose, PostgreSQL, broker abstraction, CI/security gates, synthetic fixtures, and runbooks |
+| **M3** | First slice: receive one event; persist inbox; extract/validate; route confidence failure; transform; deliver idempotently; audit. Add duplicate, out-of-order, DLQ/replay, and destination-failure tests |
+| **M4** | Azure deployment: Service Bus/Bicep, identity, telemetry, historical batch migration, and operational procedures. Report limits honestly |
+
+The full breakdown is in the [milestones](docs/roadmap/milestones.md).
+
+## Getting started
+
+There is no code to run yet, so start by reading. Review the architecture, ADRs, contracts, threat model and milestones before implementing. The roadmap and the repository map link them.
+
+Once there is code, the [local development](docs/runbooks/local-development.md) runbook has you start dependencies with `make up`, run focused tests with `make test` and `make test-integration` and stop with `make down`.
+
+## Repository map
+
+| Read | Why |
+|---|---|
+| [Solution overview](docs/architecture/solution-overview.md) | Goal, components, data flow and boundaries |
+| [Architecture decisions](docs/adr/) | Language, persistence, deployment, observability, contracts |
+| Contracts | [`cloudevent.schema.json`](contracts/cloudevent.schema.json), [`openapi.yaml`](contracts/openapi.yaml) |
+| [Threat model](docs/threat-model/README.md) | Trust boundaries and risks |
+| [Case study requirements](docs/case-study/README.md) | What a published case study must show |
+| Runbooks | [local development](docs/runbooks/local-development.md) |
+| [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md) | How to propose changes and report issues |
 
 ## Under the hood
 
@@ -78,36 +112,21 @@ Five design decisions are already written down as proposed ADRs:
 | [Observability](docs/adr/0004-observability.md) | OpenTelemetry and structured logs with event, correlation, causation and trace IDs, attempt/outcome metadata |
 | [Event/API contracts](docs/adr/0005-contracts.md) | CloudEvents 1.0, JSON Schema, OpenAPI 3.1 |
 
-**Quality gates already in `.github/workflows/`:** CI, CodeQL code scanning, container image scanning and a release workflow; most jobs only do real work once code exists. A dev container, Docker Compose file and `.env.example` are ready for local development.
+The quality gates already in `.github/workflows/` are CI, CodeQL code scanning, container image scanning and a release workflow. Most jobs only do real work once code exists. A dev container, Docker Compose file and `.env.example` are ready for local development.
 
-**Engineering on show:** event-driven integration, CloudEvents, inbox and outbox, idempotency, dead-letter replay, confidence-based human review.
+The planned work covers event-driven integration, CloudEvents, inbox and outbox, idempotency, dead-letter replay and confidence-based human review.
 
-## Roadmap
+## Contributing
 
-| | Milestone |
-|---|---|
-| **M1** | Review architecture/contracts: approve CloudEvent schema, database records, idempotency/version rules, trust boundaries, and ADRs |
-| **M2** | Local foundation: configure Functions, Compose, PostgreSQL, broker abstraction, CI/security gates, synthetic fixtures, and runbooks |
-| **M3** | First slice: receive one event; persist inbox; extract/validate; route confidence failure; transform; deliver idempotently; audit. Add duplicate, out-of-order, DLQ/replay, and destination-failure tests |
-| **M4** | Azure deployment: Service Bus/Bicep, identity, telemetry, historical batch migration, and operational procedures. Report limits honestly |
+Changes start with an issue. Open a pull request that closes it, and run `make lint typecheck test` before you push. Read [AGENTS.md](AGENTS.md) for the agent instructions and [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules. To report a suspected vulnerability, follow [SECURITY.md](SECURITY.md).
 
-Full breakdown: [milestones](docs/roadmap/milestones.md).
+## Licence
 
-## Repository map
-
-| Read | Why |
-|---|---|
-| [Solution overview](docs/architecture/solution-overview.md) | Goal, components, data flow and boundaries |
-| [Architecture decisions](docs/adr/) | Language, persistence, deployment, observability, contracts |
-| Contracts | [`cloudevent.schema.json`](contracts/cloudevent.schema.json), [`openapi.yaml`](contracts/openapi.yaml) |
-| [Threat model](docs/threat-model/README.md) | Trust boundaries and risks |
-| [Case study requirements](docs/case-study/README.md) | What a published case study must show |
-| Runbooks | [local development](docs/runbooks/local-development.md) |
-| [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | How to propose changes and report issues |
+No licence is granted. All rights reserved.
 
 ## Part of the Forward-Deployed AI Lab
 
-Nine small, honest projects that show how AI gets deployed inside an enterprise: governed, measured and safe to run.
+Nine small, honest projects that show how AI gets deployed inside an enterprise.
 
 | | Project | What it shows |
 |---|---|---|
