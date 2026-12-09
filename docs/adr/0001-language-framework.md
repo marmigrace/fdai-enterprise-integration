@@ -1,0 +1,2 @@
+# ADR 0001: Language and framework
+Status: Proposed. Python 3.12, Azure Functions current programming model, FastAPI simulators, Pydantic and `uv`. Keep domain/application logic cloud independent; use TypeScript only for a future UI.

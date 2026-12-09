@@ -1,0 +1,2 @@
+# Threat model status
+Review required. Assess spoofed webhooks, malicious documents, schema abuse, duplicate/out-of-order events, replay, poison messages, sensitive logs, destination authorization, and excessive retries. Use synthetic fixtures; no production tenant data.

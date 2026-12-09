@@ -1,0 +1,2 @@
+# ADR 0005: Event/API contracts
+Status: Proposed. CloudEvents 1.0, JSON Schema, OpenAPI 3.1. Delivery is at-least-once; consumer idempotency is mandatory. Version schemas compatibly and preserve original source records.

@@ -1,0 +1,2 @@
+# ADR 0004: Observability
+Status: Proposed. OpenTelemetry and structured logs with event, correlation, causation and trace IDs, attempt/outcome metadata. Redact credentials, personal information, and source document content.

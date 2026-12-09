@@ -1,0 +1,9 @@
+openapi: 3.1.0
+info: {title: fdai-enterprise-integration API, version: 0.1.0, description: Proposed source/destination simulators}
+paths:
+  /v1/source/contracts:
+    post: {summary: Submit synthetic contract event, responses: {'202': {description: Accepted}}}
+  /v1/destination/contracts/{contract_id}:
+    put: {summary: Idempotently upsert transformed contract, parameters: [{name: contract_id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: Delivered}}}
+  /health:
+    get: {summary: Liveness, responses: {'200': {description: Healthy}}}

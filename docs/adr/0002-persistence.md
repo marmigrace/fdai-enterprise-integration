@@ -1,0 +1,2 @@
+# ADR 0002: Persistence
+Status: Proposed. PostgreSQL 16+ for inbox/outbox, contract versions, attempts, reviews and audit; SQLAlchemy 2/Alembic. Azure Blob Storage for source documents. Use transactional persistence before acknowledging work.

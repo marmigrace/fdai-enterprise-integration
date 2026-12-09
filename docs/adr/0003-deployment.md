@@ -1,0 +1,2 @@
+# ADR 0003: Deployment
+Status: Proposed. Docker Compose with local PostgreSQL and broker abstraction; Azure Functions and Service Bus in deployment; Bicep for infrastructure. Configure DLQ/replay and managed identities.

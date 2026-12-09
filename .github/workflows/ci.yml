@@ -1,0 +1,9 @@
+name: CI
+on: [push, pull_request]
+permissions: {contents: read}
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: test -s contracts/openapi.yaml && test -s contracts/cloudevent.schema.json && test -s docs/architecture/solution-overview.md
