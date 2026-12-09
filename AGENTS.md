@@ -12,3 +12,4 @@ Read [Start here](https://marmigrace.github.io/engineering-standards/start-here/
 4. Check before you push. Run `make lint typecheck test`. CI runs the baseline check on every pull request.
 5. Pull request. Draft PR into the default branch, fill in the template, one `Closes #n` line per issue. Never merge your own PR.
 6. Private layer. The private [engineering guide](https://github.com/marmigrace/engineering-guide) adds or tightens rules on top of the public standard, and is the home of the `intake` and `work-an-issue` skills. Read it after the public standard.
+7. **Skills.** The shared [skill groups](https://marmigrace.github.io/engineering-standards/ai/shared-skills/) for this repository's type are turned on in `.claude/settings.json`. Install them once per clone.

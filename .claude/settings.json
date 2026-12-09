@@ -1,0 +1,40 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(!.env.example)",
+      "Read(**/secrets/**)",
+      "Read(*.pem)",
+      "Read(*.tfstate)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(gh pr merge *)",
+      "Bash(terraform apply *)",
+      "Bash(terraform destroy *)"
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "engineering-standards": {
+      "source": {
+        "source": "github",
+        "repo": "marmigrace/engineering-standards"
+      }
+    },
+    "engineering-guide": {
+      "source": {
+        "source": "github",
+        "repo": "marmigrace/engineering-guide"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "core@engineering-standards": true,
+    "writing@engineering-guide": true,
+    "ai@engineering-standards": true,
+    "agent-design@engineering-guide": true
+  }
+}
