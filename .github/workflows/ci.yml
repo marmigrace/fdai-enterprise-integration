@@ -8,18 +8,24 @@ jobs:
       - uses: actions/checkout@v4
       - run: test -s README.md && test -s docs/architecture/solution-overview.md && test -s contracts/openapi.yaml && test -s contracts/cloudevent.schema.json && test -s docs/roadmap/milestones.md
   python-quality:
-    if: ${{ hashFiles('pyproject.toml') != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
+        if: ${{ hashFiles('pyproject.toml') != '' }}
         with: {python-version: '3.12'}
       - uses: astral-sh/setup-uv@v6
+        if: ${{ hashFiles('pyproject.toml') != '' }}
       - run: uv sync --all-extras
+        if: ${{ hashFiles('pyproject.toml') != '' }}
       - run: uv run ruff check .
+        if: ${{ hashFiles('pyproject.toml') != '' }}
       - run: uv run mypy src
+        if: ${{ hashFiles('pyproject.toml') != '' }}
       - run: uv run pytest
+        if: ${{ hashFiles('pyproject.toml') != '' }}
       - run: uv run pip-audit
+        if: ${{ hashFiles('pyproject.toml') != '' }}
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -34,8 +40,13 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env: {GITHUB_TOKEN: '${{ github.token }}'}
   bicep-validation:
-    if: ${{ hashFiles('infra/**/*.bicep') != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: find infra -name '*.bicep' -print0 | xargs -0 -r -n1 az bicep build --file
+      - name: Validate Bicep when present
+        run: |
+          if find infra -name '*.bicep' -print -quit 2>/dev/null | grep -q .; then
+            find infra -name '*.bicep' -print0 | xargs -0 -r -n1 az bicep build --file
+          else
+            echo 'No Bicep files yet; validation activates when infrastructure is added.'
+          fi
