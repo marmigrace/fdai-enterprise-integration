@@ -1,0 +1,22 @@
+name: Vertical slice
+description: Propose one reviewable event-processing increment
+title: "[Slice]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: outcome
+    attributes: {label: Outcome, description: Acceptance criteria and data flow}
+    validations: {required: true}
+  - type: textarea
+    id: contract
+    attributes: {label: Event/API/schema changes}
+  - type: textarea
+    id: reliability
+    attributes: {label: Duplicate, ordering, retry, DLQ and replay behavior}
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope checks
+      options:
+        - {label: Synthetic events only, required: true}
+        - {label: At-least-once delivery with idempotent consumer, required: true}
