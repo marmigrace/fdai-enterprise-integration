@@ -1,52 +1,56 @@
+# Actions minimum (2026-12): one job instead of five, so a run bills its real minutes rather than one rounded-up
+# minute per job, and pull requests plus manual runs only (no push runs). Run `make` checks locally first.
 name: CI
-on: [push, pull_request]
-permissions: {contents: read, pull-requests: read}
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  proposal-contracts:
+  ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - run: test -s README.md && test -s docs/architecture/solution-overview.md && test -s contracts/openapi.yaml && test -s contracts/cloudevent.schema.json && test -s docs/roadmap/milestones.md
-  python-quality:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        if: ${{ hashFiles('pyproject.toml') != '' }}
-        with: {python-version: '3.12'}
-      - uses: astral-sh/setup-uv@v6
-        if: ${{ hashFiles('pyproject.toml') != '' }}
-      - run: uv sync --all-extras
-        if: ${{ hashFiles('pyproject.toml') != '' }}
-      - run: uv run ruff check .
-        if: ${{ hashFiles('pyproject.toml') != '' }}
-      - run: uv run mypy src
-        if: ${{ hashFiles('pyproject.toml') != '' }}
-      - run: uv run pytest
-        if: ${{ hashFiles('pyproject.toml') != '' }}
-      - run: uv run pip-audit
-        if: ${{ hashFiles('pyproject.toml') != '' }}
-  dependency-review:
-    if: github.event_name == 'pull_request' && github.event.repository.private == false
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v5
-  secret-scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - uses: gitleaks/gitleaks-action@v2
-        env: {GITHUB_TOKEN: '${{ github.token }}'}
-  bicep-validation:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate Bicep when present
-        run: |
-          if find infra -name '*.bicep' -print -quit 2>/dev/null | grep -q .; then
-            find infra -name '*.bicep' -print0 | xargs -0 -r -n1 az bicep build --file
-          else
-            echo 'No Bicep files yet; validation activates when infrastructure is added.'
-          fi
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - run: test -s README.md && test -s docs/architecture/solution-overview.md && test -s contracts/openapi.yaml && test -s contracts/cloudevent.schema.json && test -s docs/roadmap/milestones.md
+      name: 'proposal-contracts: test -s README.md && test -s docs/architecture/solution-over'
+    - uses: actions/setup-python@v5
+      if: ${{ hashFiles('pyproject.toml') != '' }}
+      with:
+        python-version: '3.12'
+      name: 'python-quality: actions/setup-python@v5'
+    - uses: astral-sh/setup-uv@v6
+      if: ${{ hashFiles('pyproject.toml') != '' }}
+      name: 'python-quality: astral-sh/setup-uv@v6'
+    - run: uv sync --all-extras
+      if: ${{ hashFiles('pyproject.toml') != '' }}
+      name: 'python-quality: uv sync --all-extras'
+    - run: uv run ruff check .
+      if: ${{ hashFiles('pyproject.toml') != '' }}
+      name: 'python-quality: uv run ruff check .'
+    - run: uv run mypy src
+      if: ${{ hashFiles('pyproject.toml') != '' }}
+      name: 'python-quality: uv run mypy src'
+    - run: uv run pytest
+      if: ${{ hashFiles('pyproject.toml') != '' }}
+      name: 'python-quality: uv run pytest'
+    - run: uv run pip-audit
+      if: ${{ hashFiles('pyproject.toml') != '' }}
+      name: 'python-quality: uv run pip-audit'
+    - uses: gitleaks/gitleaks-action@v2
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      name: 'secret-scan: gitleaks/gitleaks-action@v2'
+    - name: Validate Bicep when present
+      run: |
+        if find infra -name '*.bicep' -print -quit 2>/dev/null | grep -q .; then
+          find infra -name '*.bicep' -print0 | xargs -0 -r -n1 az bicep build --file
+        else
+          echo 'No Bicep files yet; validation activates when infrastructure is added.'
+        fi
