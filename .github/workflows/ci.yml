@@ -15,19 +15,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
     - run: test -s README.md && test -s docs/architecture/solution-overview.md && test -s contracts/openapi.yaml && test -s contracts/cloudevent.schema.json && test -s docs/roadmap/milestones.md
       name: 'proposal-contracts: test -s README.md && test -s docs/architecture/solution-over'
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       if: ${{ hashFiles('pyproject.toml') != '' }}
       with:
         python-version: '3.12'
-      name: 'python-quality: actions/setup-python@v5'
-    - uses: astral-sh/setup-uv@v6
+      name: 'python-quality: actions/setup-python'
+    - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       if: ${{ hashFiles('pyproject.toml') != '' }}
-      name: 'python-quality: astral-sh/setup-uv@v6'
+      name: 'python-quality: astral-sh/setup-uv'
     - run: uv sync --all-extras
       if: ${{ hashFiles('pyproject.toml') != '' }}
       name: 'python-quality: uv sync --all-extras'
@@ -43,10 +43,10 @@ jobs:
     - run: uv run pip-audit
       if: ${{ hashFiles('pyproject.toml') != '' }}
       name: 'python-quality: uv run pip-audit'
-    - uses: gitleaks/gitleaks-action@v2
+    - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
       env:
         GITHUB_TOKEN: ${{ github.token }}
-      name: 'secret-scan: gitleaks/gitleaks-action@v2'
+      name: 'secret-scan: gitleaks/gitleaks-action'
     - name: Validate Bicep when present
       run: |
         if find infra -name '*.bicep' -print -quit 2>/dev/null | grep -q .; then

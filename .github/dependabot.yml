@@ -1,8 +1,7 @@
 version: 2
+# Actions only for now: there is no pyproject.toml or package.json yet, so a pip or npm entry fails every run.
+# Add it back (monthly) when the first manifest lands.
 updates:
-  - package-ecosystem: pip
-    directory: /
-    schedule: {interval: monthly}
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: monthly}
