@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-  <img src="assets/readme/hero-light.svg" width="100%" alt="Enterprise Integration, part of the Forward-Deployed AI Lab: event-driven contract processing between a simulated contract source and a legal workflow system. A CloudEvent lands in an inbox, is extracted and validated, routes to review when confidence is low, and is delivered idempotently with an audit trail.">
+  <img src="assets/readme/hero-light.svg" width="100%" alt="Enterprise Integration, part of the Forward-Deployed AI Lab: event-driven enterprise integration using classic integration patterns. A source publishes to a channel, a content-based router and a message translator pass it to an idempotent receiver, failures go to a dead-letter channel, and every step is written to an audit trail.">
 </picture>
 
 <h1 align="center">Enterprise Integration</h1>
@@ -21,9 +21,9 @@
   <a href="#part-of-the-forward-deployed-ai-lab">The lab</a>
 </p>
 
-**Contracts flow from source to legal workflow exactly as often as they should, and every step is audited.**
+**Enterprise integration, done properly: classic integration patterns for events, routing, transformation and reliable delivery, with an audit trail.**
 
-*Where it's heading:* event-driven integration that stays correct when messages repeat, arrive late or fail halfway.
+*Where it's heading:* a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow.
 
 > **Status:** architecture and contract proposal; nothing is implemented yet. Target organisation `forward-deployed-ai-lab`; current owner `marmigrace`. Everything below is the plan, not a result.
 
