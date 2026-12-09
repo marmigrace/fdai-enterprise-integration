@@ -1,9 +1,39 @@
 name: CI
 on: [push, pull_request]
-permissions: {contents: read}
+permissions: {contents: read, pull-requests: read}
 jobs:
-  contracts:
+  proposal-contracts:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: test -s contracts/openapi.yaml && test -s contracts/cloudevent.schema.json && test -s docs/architecture/solution-overview.md
+      - run: test -s README.md && test -s docs/architecture/solution-overview.md && test -s contracts/openapi.yaml && test -s contracts/cloudevent.schema.json && test -s docs/roadmap/milestones.md
+  python-quality:
+    if: ${{ hashFiles('pyproject.toml') != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run mypy src
+      - run: uv run pytest
+      - run: uv run pip-audit
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: gitleaks/gitleaks-action@v2
+        env: {GITHUB_TOKEN: '${{ github.token }}'}
+  bicep-validation:
+    if: ${{ hashFiles('infra/**/*.bicep') != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: find infra -name '*.bicep' -print0 | xargs -0 -r -n1 az bicep build --file
