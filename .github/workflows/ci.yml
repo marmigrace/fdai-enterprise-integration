@@ -43,7 +43,7 @@ jobs:
     - run: uv run pip-audit
       if: ${{ hashFiles('pyproject.toml') != '' }}
       name: 'python-quality: uv run pip-audit'
-    - uses: gitleaks/gitleaks-action@v2
+    - uses: gitleaks/gitleaks-action@v3
       env:
         GITHUB_TOKEN: ${{ github.token }}
       name: 'secret-scan: gitleaks/gitleaks-action@v2'
