@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
     - run: test -s README.md && test -s docs/architecture/solution-overview.md && test -s contracts/openapi.yaml && test -s contracts/cloudevent.schema.json && test -s docs/roadmap/milestones.md
