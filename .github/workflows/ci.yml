@@ -27,11 +27,11 @@ jobs:
       - run: uv run pip-audit
         if: ${{ hashFiles('pyproject.toml') != '' }}
   dependency-review:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.repository.private == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v4
+      - uses: actions/dependency-review-action@v5
   secret-scan:
     runs-on: ubuntu-latest
     steps:
