@@ -64,6 +64,22 @@ Python 3.12 · Azure Functions · FastAPI simulators · Service Bus · PostgreSQ
 
 Review the architecture, ADRs, contracts, threat model and milestones before implementing.
 
+## Under the hood
+
+Five design decisions are already written down as proposed ADRs:
+
+| Decision | What was chosen |
+|---|---|
+| [Language and framework](docs/adr/0001-language-framework.md) | Python 3.12, Azure Functions current programming model, FastAPI simulators, Pydantic and `uv` |
+| [Persistence](docs/adr/0002-persistence.md) | PostgreSQL 16+ for inbox/outbox, contract versions, attempts, reviews and audit |
+| [Deployment](docs/adr/0003-deployment.md) | Docker Compose with local PostgreSQL and broker abstraction |
+| [Observability](docs/adr/0004-observability.md) | OpenTelemetry and structured logs with event, correlation, causation and trace IDs, attempt/outcome metadata |
+| [Event/API contracts](docs/adr/0005-contracts.md) | CloudEvents 1.0, JSON Schema, OpenAPI 3.1 |
+
+**Quality gates already in `.github/workflows/`:** CI, CodeQL code scanning, container image scanning and a release workflow; most jobs only do real work once code exists. A dev container, Docker Compose file and `.env.example` are ready for local development.
+
+**Engineering on show:** event-driven integration, CloudEvents, inbox and outbox, idempotency, dead-letter replay, confidence-based human review.
+
 ## Roadmap
 
 | | Milestone |
