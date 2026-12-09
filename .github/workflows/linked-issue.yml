@@ -1,0 +1,24 @@
+name: Linked issue
+
+# Every pull request into main closes at least one open issue in this repository.
+# Rule: https://marmigrace.github.io/engineering-standards/delivery/linked-issues/
+# One short job per pull request event, no checkout: 1 billed minute per run.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: linked-issue-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  linked-issue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: marmigrace/engineering-standards/actions/linked-issue@024c4bc58b30793505bdfd2ce36be51fbe614444 # PR 13
