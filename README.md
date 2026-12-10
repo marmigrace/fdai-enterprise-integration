@@ -42,20 +42,10 @@ This project will assume at-least-once delivery and make every consumer idempote
 
 ## How it will work
 
-```mermaid
-flowchart LR
-    A["Validate<br/>CloudEvent"]
-    B["Persist inbox,<br/>publish to Service Bus"]
-    C["Extract and<br/>validate"]
-    D["Low confidence?<br/>manual review"]
-    E["Transform"]
-    F(["Delivered idempotently,<br/>audited"])
-    A --> B --> C --> D --> E --> F
-    classDef step fill:#E3EEF5,stroke:#2B6A8F,color:#14202B
-    classDef ok fill:#E2F2EA,stroke:#2E7D5B,color:#14202B
-    class A,B,C,D,E step
-    class F ok
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/diagrams/readme-flow-dark.excalidraw.svg">
+  <img alt="Flow from left to right: validate the CloudEvent, persist it to the inbox and publish to Service Bus, then extract and validate. If confidence is low, a person reviews it before transform. If not, it goes straight to transform. Then it is delivered idempotently with an audit record." src="./docs/diagrams/readme-flow-light.excalidraw.svg">
+</picture>
 
 The first slice will take one synthetic contract event through inbox, extraction, confidence review, transformation, destination API and audit. It will add duplicate, out-of-order, dead-letter and destination-failure tests.
 
