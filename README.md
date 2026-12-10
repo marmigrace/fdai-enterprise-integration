@@ -44,7 +44,7 @@ This project will assume at-least-once delivery and make every consumer idempote
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/diagrams/readme-flow-dark.excalidraw.svg">
-  <img alt="How it will work: Validate CloudEvent. Persist inbox, publish to Service Bus. Extract and validate. Low confidence? manual review. Transform. Delivered idempotently, audited" src="./docs/diagrams/readme-flow-light.excalidraw.svg">
+  <img alt="Flow from left to right: validate the CloudEvent, persist it to the inbox and publish to Service Bus, extract and validate, send low-confidence results to manual review, transform, then deliver idempotently with an audit record." src="./docs/diagrams/readme-flow-light.excalidraw.svg">
 </picture>
 
 The first slice will take one synthetic contract event through inbox, extraction, confidence review, transformation, destination API and audit. It will add duplicate, out-of-order, dead-letter and destination-failure tests.
