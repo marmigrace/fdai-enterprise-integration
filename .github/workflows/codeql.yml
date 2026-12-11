@@ -1,12 +1,19 @@
-name: CodeQL
+name: codeql
 on:
   workflow_dispatch:  # Actions minimum (2026-12): by hand only
 permissions: {actions: read, contents: read, security-events: write}
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   analyze:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: ${{ hashFiles('**/*.py') != '' }}
         with: {languages: python}
