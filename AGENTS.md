@@ -1,6 +1,6 @@
 # Agent instructions
 
-Shared instructions for coding agents in this repository. Tool-specific files (`CLAUDE.md`, `.github/copilot-instructions.md`) point here.
+Shared instructions for coding agents in this repository. Tool-specific files (`CLAUDE.md`, `.github/copilot-instructions.md`) point here. Thanks for reading the instructions first. Plenty of humans skip this step, me included.
 
 ## Start here
 

@@ -14,7 +14,7 @@
 
 **Classic enterprise integration patterns for events, routing, transformation and reliable delivery, with an audit trail.**
 
-It's heading towards a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow.
+It's heading towards a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow. For 20-odd years I've been the person who gets called when two systems refuse to talk to each other. This is me writing the patterns down.
 
 **Status:** Active. The architecture and contracts are a proposal and nothing is implemented yet.
 
@@ -74,7 +74,7 @@ The full breakdown is in the [milestones](docs/roadmap/milestones.md).
 
 ## Getting started
 
-There is no code to run yet, so start by reading. Review the architecture, ADRs, contracts, threat model and milestones before implementing. The roadmap and the repository map link them.
+There's no code to run yet, so start by reading. The repository map links the architecture, ADRs, contracts, threat model and milestones. Review them before implementing.
 
 Once there is code, the [local development](docs/runbooks/local-development.md) runbook has you start dependencies with `make up`, run focused tests with `make test` and `make test-integration` and stop with `make down`.
 
@@ -104,8 +104,6 @@ Five design decisions are already written down as proposed ADRs:
 
 The quality gates already in `.github/workflows/` are CI, CodeQL code scanning, container image scanning and a release workflow. Most jobs only do real work once code exists. A dev container, Docker Compose file and `.env.example` are ready for local development.
 
-The planned work covers event-driven integration, CloudEvents, inbox and outbox, idempotency, dead-letter replay and confidence-based human review.
-
 ## Contributing
 
 Changes start with an issue. Open a pull request that closes it, and run `make lint typecheck test` before you push. Read [AGENTS.md](AGENTS.md) for the agent instructions and [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules. To report a suspected vulnerability, follow [SECURITY.md](SECURITY.md).
@@ -131,5 +129,7 @@ Nine small, honest projects that show how AI gets deployed inside an enterprise.
 |  | [FDAI Portfolio](https://github.com/marmigrace/fdai-portfolio) | The catalogue and case studies for all nine |
 
 ---
+
+<p align="center"><img src="assets/readme/obie-and-yuki.png" width="120" alt="Cartoon sticker of two long-haired dachshunds peeking over a laptop that shows a green tick: Yuki, cream with red speckles, on the left and Obie, black and tan, on the right. AI-generated with Gemini."><br><sub>Code review by Yuki (left) and Obie (right). Their approval process is mostly snacks. Illustration AI-generated with Gemini.</sub></p>
 
 <p align="center"><a href="https://github.com/marmigrace"><img src="assets/readme/avatar.png" height="120" alt="Marmi's avatar, a marker caricature"></a><br><sub>Built by <a href="https://github.com/marmigrace">Marmi</a>: AI does the heavy lifting, plain code says pass or fail, and a person signs off.</sub></p>
