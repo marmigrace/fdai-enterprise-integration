@@ -7,7 +7,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/lab-Forward--Deployed%20AI-2B6A8F?style=flat-square" alt="Forward-Deployed AI Lab">
-  <img src="https://img.shields.io/badge/status-proposal%2C%20no%20code%20yet-B26B00?style=flat-square" alt="Status: proposal, no code yet">
+  <img src="https://img.shields.io/badge/status-first%20slice%2C%20local%20only-B26B00?style=flat-square" alt="Status: first slice, local only">
   <img src="https://img.shields.io/badge/data-synthetic%20only-A0473A?style=flat-square" alt="Data: synthetic only">
   <img src="https://img.shields.io/badge/project-Enterprise%20Integration-5B6773?style=flat-square" alt="Project: Enterprise Integration">
 </p>
@@ -16,9 +16,9 @@
 
 It's heading towards a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow. For 20-odd years I've been the person who gets called when two systems refuse to talk to each other. This is me writing the patterns down.
 
-**Status:** Active. The architecture and contracts are a proposal and nothing is implemented yet.
+**Status:** Active. The architecture and contracts are a proposal. One local slice is implemented and tested: reliable processing and replay of synthetic contract events (FDAI-06). Extraction, manual review, transformation, Service Bus, PostgreSQL and Azure are not built.
 
-The target organisation is `forward-deployed-ai-lab` and the current owner is `marmigrace`. Everything below is a plan.
+The target organisation is `forward-deployed-ai-lab` and the current owner is `marmigrace`. Everything below, except the slice described under Getting started, is a plan.
 
 ## Contents
 
@@ -52,7 +52,7 @@ The first slice will take one synthetic contract event through inbox, extraction
 ## Guardrails
 
 - Delivery is at-least-once with idempotent consumers. Never claim exactly-once.
-- Deduplicate by event ID plus document version, with optimistic concurrency.
+- Deduplicate by event ID plus document version. The local slice also refuses to write an older version over a newer one inside the destination write (a version check, not full optimistic concurrency).
 - Bounded exponential retry with jitter, dead-letter inspection and replay.
 - Correlation and causation IDs on every record.
 - Synthetic contract records only. Entra ID and managed identities in Azure, secrets in Key Vault.
@@ -74,9 +74,19 @@ The full breakdown is in the [milestones](docs/roadmap/milestones.md).
 
 ## Getting started
 
-There's no code to run yet, so start by reading. The repository map links the architecture, ADRs, contracts, threat model and milestones. Review them before implementing.
+One slice runs locally with no services: an in-process queue and a SQLite file. It validates events against the contract, deduplicates by event ID plus document version, applies newer versions only, retries a failing destination with bounded backoff, sends bad events to a dead-letter table, and replays by event ID.
 
-Once there is code, the [local development](docs/runbooks/local-development.md) runbook has you start dependencies with `make up`, run focused tests with `make test` and `make test-integration` and stop with `make down`.
+```sh
+uv sync
+PYTHONPATH=src uv run python -m fdai_integration --db local-state.sqlite3 submit tests/fixtures/events.jsonl
+PYTHONPATH=src uv run python -m fdai_integration --db local-state.sqlite3 dead-letters
+PYTHONPATH=src uv run python -m fdai_integration --db local-state.sqlite3 replay evt-001
+uv run pytest
+```
+
+The [local development](docs/runbooks/local-development.md) runbook has the detail, the limits and cleanup. Everything else is still a proposal, so start by reading. The repository map links the architecture, ADRs, contracts, threat model and milestones. Review them before implementing.
+
+Run focused tests with `make test`. The Compose and PostgreSQL parts are for later milestones.
 
 ## Repository map
 

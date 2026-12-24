@@ -1,0 +1,5 @@
+{"specversion":"1.0","id":"evt-001","source":"/synthetic/source","type":"contract.received","time":"2026-12-25T09:00:00Z","data":{"document_id":"doc-A","document_version":"1"}}
+{"specversion":"1.0","id":"evt-001","source":"/synthetic/source","type":"contract.received","time":"2026-12-25T09:00:00Z","data":{"document_id":"doc-A","document_version":"1"}}
+{"specversion":"1.0","id":"evt-bad","source":"/synthetic/source","type":"contract.received","time":"2026-12-25T09:01:00Z","data":{"document_id":"doc-B"}}
+{"specversion":"1.0","id":"evt-003","source":"/synthetic/source","type":"contract.received","time":"2026-12-25T09:02:00Z","data":{"document_id":"doc-A","document_version":"3"}}
+{"specversion":"1.0","id":"evt-002","source":"/synthetic/source","type":"contract.received","time":"2026-12-25T09:03:00Z","data":{"document_id":"doc-A","document_version":"2"}}
