@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     processor = Processor(store)
     try:
         if args.command == "submit":
-            for line in args.file.read_text(encoding="utf-8").splitlines():
+            for line in args.file.read_text(encoding="utf-8").split("\n"):
                 if line.strip():
                     processor.submit(line)
             for result in processor.drain():

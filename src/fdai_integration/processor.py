@@ -100,6 +100,13 @@ class Processor:
         event_id = known_id
         document_id = event["data"]["document_id"]
         key = EventKey(event_id, version, event["source"], document_id, payload_hash(event))
+        try:
+            return self._handle(event, raw, key)
+        except Exception as exc:  # unexpected store failure: keep the real ID so it is replayable
+            return self._reject(event_id, raw, f"store_error:{type(exc).__name__}")
+
+    def _handle(self, event: dict[str, Any], raw: str, key: EventKey) -> Result:
+        event_id, version, document_id = key.event_id, key.version, key.document_id
         self.store.remember_raw(event_id, raw)  # only valid events: invalid ones cannot pin it
 
         seen = self.store.processed_row(event_id, version)
@@ -138,6 +145,10 @@ class Processor:
         return self._rng.uniform(0, ceiling)  # full jitter, bounded by max_delay
 
     def _reject(self, event_id: str | None, raw: str, reason: str, attempts: int = 1) -> Result:
+        if event_id is not None and not _storable(event_id):
+            event_id = None  # an ID that cannot be stored cannot be replayed by ID either
+        if not _storable(raw):
+            raw = raw.encode("utf-8", "backslashreplace").decode("utf-8")
         self.store.dead_letter(event_id, raw, reason, attempts)
         return Result("dead_lettered", event_id, attempts)
 
@@ -161,6 +172,7 @@ class Processor:
 
 MAX_RAW_BYTES = 1024 * 1024
 TRUNCATED_CHARS = 1024
+MAX_ID_CHARS = 256
 MAX_VERSION_DIGITS = 18  # keeps the value inside SQLite's signed 64-bit integer
 _ID_IN_TEXT = re.compile(r'"id"\s*:\s*"([^"\\\x00-\x1f]{1,200})"')
 
@@ -171,7 +183,17 @@ def _find_id(raw: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _storable(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _check_id(event_id: str) -> None:
+    if len(event_id) > MAX_ID_CHARS:
+        raise SchemaError(f"id: longer than {MAX_ID_CHARS} characters")
     if any(ord(c) < 32 or ord(c) == 127 for c in event_id):
         raise SchemaError("id: control characters are not allowed")
 

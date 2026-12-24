@@ -34,8 +34,17 @@ Replay re-runs a stored message by event ID through the same path as first deliv
 - Schema: `date-time` needs a timezone (RFC 3339) and only the `date-time` and `uri-reference` formats are supported. Events are validated against `contracts/cloudevent.schema.json` (read only). Anything invalid, or any schema keyword the validator does not support, is rejected, never accepted.
 - Dedup: key is event ID plus document version. A repeat with the same source, document and payload hash has no effect and is audited as `duplicate`. The same key with a different source, document or payload is dead-lettered as `id_payload_conflict`, never reported as a duplicate.
 - Ordering: `document_version` must be a non-negative integer string of at most 18 digits and is compared numerically per document. The contract types it as a free string, so this numeric rule is this slice's own interpretation, for the owner to confirm. A version equal to or lower than the stored one is `stale` and skipped, and the destination write itself refuses to move a document backwards. Events for one document must still arrive in some order, so a lost newer version is not detected.
-- Retry: transient destination errors retry up to 4 attempts with exponential backoff, full jitter and a 2 s cap, then dead-letter. Any other error from the destination dead-letters at once with the real event ID, so it can be replayed. Messages over 1 MiB, nesting too deep to parse, and event IDs with control characters are dead-lettered too. The queue keeps draining.
+- Retry: transient destination errors retry up to 4 attempts with exponential backoff, full jitter and a 2 s cap, then dead-letter. Any other error from the destination dead-letters at once with the real event ID, so it can be replayed. Messages over 1 MiB, nesting too deep to parse, and event IDs with control characters or over 256 characters, and any text that is not valid Unicode (lone surrogates) are dead-lettered too. An unexpected state-store error dead-letters the event with its real ID. The `submit` file is split on newline only, so U+2028 and similar inside a JSON string are safe. The queue keeps draining.
 - Atomicity: destination write, dedup mark and audit row commit in one SQLite transaction.
+
+## Not proven and known limits
+
+- A crash between the destination call and the SQLite commit means the event is delivered again on restart or replay. This is at-least-once delivery. The destination effect is idempotent, but the call itself can repeat.
+- No multi-process or multi-thread concurrency. One process owns the SQLite file.
+- `dead_letters`, `audit` and `inbox` grow without limit: no retention, no cap. Delete the SQLite file to reset.
+- The same event ID reused at a different document version is treated as a new event. This is looser than CloudEvents, where `id` plus `source` is unique. The owner needs to confirm the rule.
+- The numeric version ordering is this slice's own reading of a free string, also for the owner to confirm.
+- A lost newer version is not detected, corrected-message replay is not built, and events with no usable ID cannot be replayed by ID.
 
 ## Data kept
 

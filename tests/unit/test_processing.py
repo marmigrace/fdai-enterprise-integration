@@ -477,3 +477,57 @@ def test_cli_prints_json_lines_and_escapes_ids(
     assert len(lines) == 2  # the id could not inject extra lines
     assert main(["--db", str(tmp_path / "s.db"), "replay", "missing"]) == 2
     assert json.loads(capsys.readouterr().err)["error"] == "unknown_event_id"
+
+
+# --- corrective cycle 2 ----------------------------------------------------
+
+
+@pytest.mark.parametrize("field", ["id", "document_id", "source"])
+def test_lone_surrogate_is_dead_lettered_before_delivery(
+    store: Store, build: Build, field: str
+) -> None:
+    delivered: list[str] = []
+    event = make_event()
+    text = raw(event).replace(
+        {"id": '"evt-1"', "document_id": '"doc-1"', "source": '"/synthetic/source"'}[field],
+        '"bad\\ud800"',
+    )
+    assert "\\ud800" in text
+    result = build(store, lambda e: delivered.append(e["id"])).process(text)
+    assert result.outcome == "dead_lettered"
+    assert delivered == []  # rejected before deliver ran
+    assert store.destination_records() == {}
+
+
+def test_unexpected_store_error_is_dead_lettered_with_event_id(
+    store: Store, build: Build, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*_a: Any, **_k: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "destination_version", boom)
+    result = build(store).process(raw(make_event("evt-s")))
+    assert (result.outcome, result.event_id) == ("dead_lettered", "evt-s")
+    assert store.open_dead_letters()[0]["reason"] == "store_error:OSError"
+    monkeypatch.undo()
+    assert build(store).replay("evt-s").outcome == "applied"
+
+
+def test_event_id_length_is_capped(store: Store, build: Build) -> None:
+    p = build(store)
+    assert p.process(raw(make_event("x" * 256))).outcome == "applied"
+    assert p.process(raw(make_event("x" * 257))).outcome == "dead_lettered"
+
+
+def test_cli_does_not_split_lines_on_unicode_separators(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fdai_integration.__main__ import main
+
+    event = make_event("sep")
+    event["data"]["note"] = "a\u2028b\u0085c\x0bd\x0ce\x1cf"
+    events = tmp_path / "e.jsonl"
+    events.write_text(json.dumps(event, ensure_ascii=False).replace("\\u2028", "\u2028") + "\n")
+    assert "\u2028" in events.read_text()
+    assert main(["--db", str(tmp_path / "s.db"), "submit", str(events)]) == 0
+    assert [json.loads(x)["outcome"] for x in capsys.readouterr().out.splitlines()] == ["applied"]

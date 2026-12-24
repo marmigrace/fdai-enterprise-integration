@@ -49,6 +49,10 @@ def validate(instance: Any, schema: dict[str, Any], where: str = "$") -> None:
         if not isinstance(instance, expected):
             raise SchemaError(f"{where}: must be {schema['type']}")
     if isinstance(instance, str):
+        try:
+            instance.encode("utf-8")  # a lone surrogate cannot be stored or sent on
+        except UnicodeEncodeError as exc:
+            raise SchemaError(f"{where}: not valid Unicode text") from exc
         if len(instance) < schema.get("minLength", 0):
             raise SchemaError(f"{where}: too short")
         if schema.get("format") == "date-time":
