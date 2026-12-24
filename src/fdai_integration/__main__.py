@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
                 if line.strip():
                     processor.submit(line)
             for result in processor.drain():
-                print(f"{result.event_id}\t{result.outcome}")
+                print(json.dumps({"event_id": result.event_id, "outcome": result.outcome}))
         elif args.command == "dead-letters":
             print(json.dumps(store.open_dead_letters(), indent=2))
         elif args.command == "destination":
@@ -38,9 +38,20 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 result = processor.replay(args.event_id)
             except UnknownEventError:
-                print(f"unknown event id: {args.event_id}", file=sys.stderr)
+                print(
+                    json.dumps({"error": "unknown_event_id", "event_id": args.event_id}),
+                    file=sys.stderr,
+                )
                 return 2
-            print(f"{result.event_id}\t{result.outcome}\toriginal={result.original_outcome}")
+            print(
+                json.dumps(
+                    {
+                        "event_id": result.event_id,
+                        "outcome": result.outcome,
+                        "original_outcome": result.original_outcome,
+                    }
+                )
+            )
     finally:
         store.close()
     return 0

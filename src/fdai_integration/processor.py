@@ -7,13 +7,14 @@ not the same thing as exactly-once delivery.
 import json
 import queue
 import random
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from fdai_integration.schema import SchemaError, load_schema, validate
-from fdai_integration.store import Store
+from fdai_integration.store import EventKey, Store, payload_hash
 
 
 class TransientError(Exception):
@@ -78,30 +79,44 @@ class Processor:
 
     # processing ----------------------------------------------------------
     def process(self, raw: str) -> Result:
+        if len(raw.encode("utf-8", "replace")) > MAX_RAW_BYTES:
+            # Keep only a prefix: the full payload is exactly what we refuse to hold.
+            return self._reject(None, raw[:TRUNCATED_CHARS], "schema:message too large")
         try:
             event = json.loads(raw)
+        except RecursionError:
+            return self._reject(_find_id(raw), raw, "schema:nesting too deep")
         except ValueError:
             return self._reject(None, raw, "malformed_json")
         event_id = event.get("id") if isinstance(event, dict) else None
         known_id = event_id if isinstance(event_id, str) and event_id else None
         try:
             validate(event, self._schema)
+            assert known_id is not None  # validate() guarantees a non-empty string id
+            _check_id(known_id)
             version = _version(event["data"]["document_version"])
         except SchemaError as exc:
             return self._reject(known_id, raw, f"schema:{exc}")
-        assert known_id is not None  # validate() guarantees a non-empty string id
         event_id = known_id
-        self.store.remember_raw(event_id, raw)
         document_id = event["data"]["document_id"]
+        key = EventKey(event_id, version, event["source"], document_id, payload_hash(event))
+        self.store.remember_raw(event_id, raw)  # only valid events: invalid ones cannot pin it
 
-        seen = self.store.processed_outcome(event_id, version)
+        seen = self.store.processed_row(event_id, version)
         if seen is not None:
-            self.store.audit(event_id, "duplicate", f"original={seen}")
-            return Result("duplicate", event_id, original_outcome=seen)
+            if (seen["source"], seen["document_id"], seen["payload_hash"]) != (
+                key.source,
+                key.document_id,
+                key.payload_hash,
+            ):
+                return self._reject(event_id, raw, "id_payload_conflict")
+            outcome = str(seen["outcome"])
+            self.store.audit(event_id, "duplicate", f"original={outcome}")
+            return Result("duplicate", event_id, original_outcome=outcome)
 
         current = self.store.destination_version(document_id)
         if current is not None and version <= current:
-            self.store.skip_stale(event_id, document_id, version, current)
+            self.store.skip_stale(key, current)
             return Result("stale", event_id)
 
         for attempt in range(1, self._retry.max_attempts + 1):
@@ -113,36 +128,64 @@ class Processor:
                     return self._reject(event_id, raw, "retries_exhausted", attempt)
                 self._sleep(self._delay(attempt))
                 continue
-            self.store.apply(event_id, document_id, version)
-            self.store.resolve_dead_letters(event_id)
-            return Result("applied", event_id, attempt)
-        raise AssertionError("unreachable")  # max_attempts < 1 is rejected below
+            except Exception as exc:  # not retryable: dead-letter with the real ID, replayable
+                return self._reject(event_id, raw, f"deliver_error:{type(exc).__name__}", attempt)
+            return Result(self.store.apply(key), event_id, attempt)
+        raise AssertionError("unreachable")  # max_attempts < 1 is rejected in __init__
 
     def _delay(self, attempt: int) -> float:
         ceiling = min(self._retry.max_delay, self._retry.base_delay * 2 ** (attempt - 1))
         return self._rng.uniform(0, ceiling)  # full jitter, bounded by max_delay
 
     def _reject(self, event_id: str | None, raw: str, reason: str, attempts: int = 1) -> Result:
-        if event_id is not None:
-            self.store.remember_raw(event_id, raw)
         self.store.dead_letter(event_id, raw, reason, attempts)
         return Result("dead_lettered", event_id, attempts)
 
     # replay --------------------------------------------------------------
     def replay(self, event_id: str) -> Result:
-        """Re-run a stored event by ID. Dedup guarantees an applied event is not applied twice."""
-        raw = self.store.raw_for(event_id)
+        """Re-run a stored event by ID. Dedup guarantees an applied event is not applied twice.
+
+        With an open dead letter, replay uses that dead letter's own payload and resolves only
+        that row (a new failure adds a new row). Otherwise it uses the first valid stored copy.
+        """
+        dead = self.store.latest_open_dead_letter(event_id)
+        raw = dead[1] if dead else self.store.raw_for(event_id)
         if raw is None:
             raise UnknownEventError(event_id)
         self.store.audit(event_id, "replay_requested")
         result = self.process(raw)
-        if result.outcome != "dead_lettered":
-            self.store.resolve_dead_letters(event_id)
+        if dead:
+            self.store.resolve_dead_letter(dead[0])
         return result
 
 
+MAX_RAW_BYTES = 1024 * 1024
+TRUNCATED_CHARS = 1024
+MAX_VERSION_DIGITS = 18  # keeps the value inside SQLite's signed 64-bit integer
+_ID_IN_TEXT = re.compile(r'"id"\s*:\s*"([^"\\\x00-\x1f]{1,200})"')
+
+
+def _find_id(raw: str) -> str | None:
+    """Best-effort event ID from text that would not parse, so the dead letter is replayable."""
+    match = _ID_IN_TEXT.search(raw)
+    return match.group(1) if match else None
+
+
+def _check_id(event_id: str) -> None:
+    if any(ord(c) < 32 or ord(c) == 127 for c in event_id):
+        raise SchemaError("id: control characters are not allowed")
+
+
 def _version(value: Any) -> int:
-    """Versions are strings in the contract; this slice orders them as non-negative integers."""
-    if not isinstance(value, str) or not (value.isascii() and value.isdecimal()):
-        raise SchemaError("data.document_version: must be a non-negative integer string")
+    """Order versions as non-negative integers of at most 18 digits.
+
+    The contract types document_version as a free string. Numeric ordering is this slice's own
+    interpretation of it, for the owner to confirm. Anything else is rejected, never guessed.
+    """
+    if (
+        not isinstance(value, str)
+        or not (value.isascii() and value.isdecimal())
+        or len(value) > MAX_VERSION_DIGITS
+    ):
+        raise SchemaError("data.document_version: must be an integer string of 1-18 digits")
     return int(value)

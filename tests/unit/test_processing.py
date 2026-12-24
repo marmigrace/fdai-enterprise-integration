@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from fdai_integration.processor import Processor, RetryPolicy, TransientError, UnknownEventError
-from fdai_integration.store import Store
+from fdai_integration.store import EventKey, Store
 from tests.conftest import FIXTURES, make_event, raw
 
 Build = Callable[..., Processor]
@@ -163,7 +163,7 @@ def test_unexpected_crash_in_destination_is_dead_lettered_not_fatal(
     p.submit(raw(make_event("boom")))
     p.submit(raw(make_event("fine", doc="d2")))
     assert [r.outcome for r in p.drain()] == ["dead_lettered", "applied"]
-    assert store.open_dead_letters()[0]["reason"] == "unexpected:RuntimeError"
+    assert store.open_dead_letters()[0]["reason"] == "deliver_error:RuntimeError"
 
 
 def test_large_batch_with_duplicates(store: Store, build: Build) -> None:
@@ -298,3 +298,182 @@ def test_restart_keeps_dead_letters_for_replay(tmp_path: Path, build: Build) -> 
 def test_state_contains_only_what_was_sent(store: Store, build: Build) -> None:
     build(store).process(raw(make_event()))
     assert json.dumps(store.destination_records()).count("synthetic") == 0
+
+
+# --- corrective cycle 1 ----------------------------------------------------
+
+
+@pytest.mark.parametrize("version", ["9" * 19, "9" * 5000, "9223372036854775808", "0" * 19])
+def test_oversized_version_is_dead_lettered_not_raised(
+    store: Store, build: Build, version: str
+) -> None:
+    result = build(store).process(raw(make_event(version=version)))
+    assert (result.outcome, result.event_id) == ("dead_lettered", "evt-1")
+    assert store.destination_records() == {}
+
+
+def test_largest_accepted_version_applies(store: Store, build: Build) -> None:
+    assert build(store).process(raw(make_event(version="9" * 18))).outcome == "applied"
+
+
+@pytest.mark.parametrize("bad_id", ["a\nb", "a\x00b", "tab\there", "x\x7f", "\x1b[31m"])
+def test_control_characters_in_event_id_rejected(store: Store, build: Build, bad_id: str) -> None:
+    assert build(store).process(raw(make_event(bad_id))).outcome == "dead_lettered"
+    assert store.destination_records() == {}
+
+
+def test_non_transient_destination_error_is_dead_lettered_with_real_id_and_replayable(
+    store: Store, build: Build
+) -> None:
+    broken = {"on": True}
+
+    def deliver(_e: dict[str, Any]) -> None:
+        if broken["on"]:
+            raise RuntimeError("bug")
+
+    p = build(store, deliver)
+    result = p.process(raw(make_event("evt-x")))  # direct call: must not raise
+    assert (result.outcome, result.event_id, result.attempts) == ("dead_lettered", "evt-x", 1)
+    assert store.open_dead_letters()[0]["reason"] == "deliver_error:RuntimeError"
+    broken["on"] = False
+    assert p.replay("evt-x").outcome == "applied"
+    assert store.open_dead_letters() == []
+
+
+def test_invalid_event_cannot_pin_payload_for_later_valid_event(store: Store, build: Build) -> None:
+    p = build(store)
+    p.process(raw(make_event("same", version="oops")))  # invalid first
+    assert p.process(raw(make_event("same", version="1"))).outcome == "applied"
+    assert len(store.open_dead_letters()) == 1
+    # replay uses the dead letter's own payload, and resolves only that row
+    assert p.replay("same").outcome == "dead_lettered"
+    open_rows = store.open_dead_letters()
+    assert len(open_rows) == 1 and open_rows[0]["reason"].startswith("schema:")
+    assert store.destination_records()["doc-1"]["writes"] == 1
+
+
+def test_replay_resolves_only_the_replayed_dead_letter(store: Store, build: Build) -> None:
+    p = build(store)
+    p.process(raw(make_event("a", version="bad")))
+    p.process(raw(make_event("b", version="bad")))
+    p.replay("a")
+    assert sorted(r["event_id"] for r in store.open_dead_letters()) == ["a", "b"]
+    assert len(store.open_dead_letters()) == 2  # a's old row resolved, new row added
+
+
+def test_same_id_different_payload_is_a_conflict_not_a_duplicate(
+    store: Store, build: Build
+) -> None:
+    p = build(store)
+    p.process(raw(make_event("e", doc="doc-1")))
+    result = p.process(raw(make_event("e", doc="doc-2")))
+    assert result.outcome == "dead_lettered"
+    assert store.open_dead_letters()[0]["reason"] == "id_payload_conflict"
+    assert list(store.destination_records()) == ["doc-1"]
+    assert "dead_lettered" in store.audit_steps("e")
+    changed_source = make_event("e", doc="doc-1")
+    changed_source["source"] = "/other"
+    assert p.process(raw(changed_source)).outcome == "dead_lettered"
+    assert p.process(raw(make_event("e", doc="doc-1"))).outcome == "duplicate"
+
+
+def test_destination_write_enforces_version_itself(store: Store) -> None:
+    newer = EventKey("n", 5, "/s", "d", "h1")
+    older = EventKey("o", 3, "/s", "d", "h2")
+    assert store.apply(newer) == "applied"
+    assert store.apply(older) == "stale"  # no pre-check was done: the write guards itself
+    assert store.destination_records()["d"]["document_version"] == 5
+    assert store.destination_records()["d"]["writes"] == 1
+    assert store.processed_outcome("o", 3) == "stale"
+    assert store.audit_steps("o") == ["stale"]
+    assert store.apply(EventKey("same", 5, "/s", "d", "h3")) == "stale"
+
+
+def test_newer_version_landing_during_delivery_is_not_overwritten(
+    store: Store, build: Build
+) -> None:
+    def deliver(event: dict[str, Any]) -> None:
+        if event["id"] == "old":
+            store.apply(EventKey("new", 9, "/synthetic/source", "doc-1", "h"))
+
+    result = build(store, deliver).process(raw(make_event("old", version="2")))
+    assert result.outcome == "stale"
+    assert store.destination_records()["doc-1"]["document_version"] == 9
+
+
+def test_apply_rollback_leaves_no_partial_state(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_audit = store.audit
+
+    def fail(event_id: str | None, step: str, detail: str = "") -> None:
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(store, "audit", fail)
+    with pytest.raises(RuntimeError):
+        store.apply(EventKey("e", 1, "/s", "d", "h"))
+    monkeypatch.setattr(store, "audit", real_audit)
+    assert store.destination_records() == {}  # fails if ROLLBACK is replaced by COMMIT
+    assert store.processed_outcome("e", 1) is None
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "2026-12-25",
+        "20261225",
+        "2026-12-25T09:00:00",
+        "2026-12-25 09:00:00Z",
+        "2026-12-25T09:00Z",
+        "2026-13-40T00:00:00Z",
+    ],
+)
+def test_date_time_requires_timezone(store: Store, build: Build, stamp: str) -> None:
+    event = make_event()
+    event["time"] = stamp
+    assert build(store).process(raw(event)).outcome == "dead_lettered"
+
+
+@pytest.mark.parametrize("stamp", ["2026-12-25T09:00:00Z", "2026-12-25T09:00:00.123+01:00"])
+def test_date_time_with_timezone_accepted(store: Store, build: Build, stamp: str) -> None:
+    event = make_event()
+    event["time"] = stamp
+    assert build(store).process(raw(event)).outcome == "applied"
+
+
+def test_unsupported_format_fails_closed() -> None:
+    from fdai_integration.schema import SchemaError, validate
+
+    with pytest.raises(SchemaError):
+        validate("x", {"type": "string", "format": "email"})
+
+
+def test_oversized_message_rejected_before_parsing(store: Store, build: Build) -> None:
+    event = make_event()
+    event["data"]["padding"] = "x" * (1024 * 1024)
+    result = build(store).process(raw(event))
+    assert result.outcome == "dead_lettered"
+    assert len(store.open_dead_letters()) == 1
+    assert store.destination_records() == {}
+
+
+def test_deeply_nested_input_is_dead_lettered_with_event_id(store: Store, build: Build) -> None:
+    text = '{"id":"deep-1","x":' + "[" * 100_000 + "]" * 100_000 + "}"
+    result = build(store).process(text)
+    assert (result.outcome, result.event_id) == ("dead_lettered", "deep-1")
+    assert build(store).replay("deep-1").outcome == "dead_lettered"
+
+
+def test_cli_prints_json_lines_and_escapes_ids(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fdai_integration.__main__ import main
+
+    events = tmp_path / "e.jsonl"
+    events.write_text(raw(make_event("ev\u2028il\ttab")) + "\n" + raw(make_event("ok")) + "\n")
+    assert main(["--db", str(tmp_path / "s.db"), "submit", str(events)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [json.loads(line)["outcome"] for line in lines] == ["dead_lettered", "applied"]
+    assert len(lines) == 2  # the id could not inject extra lines
+    assert main(["--db", str(tmp_path / "s.db"), "replay", "missing"]) == 2
+    assert json.loads(capsys.readouterr().err)["error"] == "unknown_event_id"

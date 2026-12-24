@@ -4,8 +4,10 @@ Every state change that must happen together runs in one transaction, so a crash
 leaves either all of it or none of it.
 """
 
+import hashlib
 import json
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +15,8 @@ _DDL = """
 CREATE TABLE IF NOT EXISTS inbox (
     event_id TEXT PRIMARY KEY, raw TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS processed (
-    event_id TEXT NOT NULL, document_version INTEGER NOT NULL, outcome TEXT NOT NULL,
+    event_id TEXT NOT NULL, document_version INTEGER NOT NULL, source TEXT NOT NULL,
+    document_id TEXT NOT NULL, payload_hash TEXT NOT NULL, outcome TEXT NOT NULL,
     PRIMARY KEY (event_id, document_version));
 CREATE TABLE IF NOT EXISTS destination (
     document_id TEXT PRIMARY KEY, document_version INTEGER NOT NULL,
@@ -25,6 +28,21 @@ CREATE TABLE IF NOT EXISTS audit (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT, step TEXT NOT NULL,
     detail TEXT NOT NULL);
 """
+
+
+@dataclass(frozen=True)
+class EventKey:
+    """What identifies one delivery: ID plus version, with source, document and payload hash."""
+
+    event_id: str
+    version: int
+    source: str
+    document_id: str
+    payload_hash: str
+
+
+def payload_hash(event: Any) -> str:
+    return hashlib.sha256(dumps(event).encode("utf-8")).hexdigest()
 
 
 class Store:
@@ -52,11 +70,16 @@ class Store:
         row = self._db.execute("SELECT raw FROM inbox WHERE event_id = ?", (event_id,)).fetchone()
         return None if row is None else str(row["raw"])
 
-    def processed_outcome(self, event_id: str, version: int) -> str | None:
-        row = self._db.execute(
-            "SELECT outcome FROM processed WHERE event_id = ? AND document_version = ?",
+    def processed_row(self, event_id: str, version: int) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = self._db.execute(
+            "SELECT outcome, source, document_id, payload_hash FROM processed"
+            " WHERE event_id = ? AND document_version = ?",
             (event_id, version),
         ).fetchone()
+        return row
+
+    def processed_outcome(self, event_id: str, version: int) -> str | None:
+        row = self.processed_row(event_id, version)
         return None if row is None else str(row["outcome"])
 
     def destination_version(self, document_id: str) -> int | None:
@@ -65,41 +88,60 @@ class Store:
         ).fetchone()
         return None if row is None else int(row["document_version"])
 
-    def apply(self, event_id: str, document_id: str, version: int) -> None:
-        """Write the destination record, dedup mark and audit row atomically."""
+    def _mark(self, key: "EventKey", outcome: str, detail: str) -> None:
+        self._db.execute(
+            "INSERT INTO processed VALUES (?, ?, ?, ?, ?, ?)",
+            (key.event_id, key.version, key.source, key.document_id, key.payload_hash, outcome),
+        )
+        self.audit(key.event_id, outcome, detail)
+
+    def apply(self, key: "EventKey") -> str:
+        """Write destination, dedup mark and audit row atomically; returns applied or stale.
+
+        The version rule is enforced inside the write itself, so a newer version that landed
+        after the caller's own check can never be overwritten by an older one.
+        """
         with self._tx():
-            self._db.execute(
+            cur = self._db.execute(
                 "INSERT INTO destination VALUES (?, ?, ?, 1) ON CONFLICT(document_id) DO UPDATE"
                 " SET document_version = excluded.document_version,"
-                " event_id = excluded.event_id, writes = writes + 1",
-                (document_id, version, event_id),
+                " event_id = excluded.event_id, writes = writes + 1"
+                " WHERE excluded.document_version > destination.document_version",
+                (key.document_id, key.version, key.event_id),
             )
-            self._db.execute("INSERT INTO processed VALUES (?, ?, 'applied')", (event_id, version))
-            self.audit(event_id, "applied", f"{document_id}@{version}")
+            if cur.rowcount == 1:
+                self._mark(key, "applied", f"{key.document_id}@{key.version}")
+                return "applied"
+            self._mark(key, "stale", f"{key.document_id}@{key.version} behind stored version")
+            return "stale"
 
-    def skip_stale(self, event_id: str, document_id: str, version: int, current: int) -> None:
+    def skip_stale(self, key: "EventKey", current: int) -> None:
         with self._tx():
-            self._db.execute("INSERT INTO processed VALUES (?, ?, 'stale')", (event_id, version))
-            self.audit(event_id, "stale", f"{document_id}@{version} behind {current}")
+            self._mark(key, "stale", f"{key.document_id}@{key.version} behind {current}")
 
     def dead_letter(self, event_id: str | None, raw: str, reason: str, attempts: int) -> None:
         with self._tx():
-            if event_id is not None:  # a newer failure supersedes older open entries
-                self._db.execute(
-                    "UPDATE dead_letters SET resolved = 1 WHERE event_id = ?", (event_id,)
-                )
             self._db.execute(
                 "INSERT INTO dead_letters (event_id, raw, reason, attempts) VALUES (?, ?, ?, ?)",
                 (event_id, raw, reason, attempts),
             )
             self.audit(event_id, "dead_lettered", reason)
 
-    def resolve_dead_letters(self, event_id: str) -> None:
-        self._db.execute("UPDATE dead_letters SET resolved = 1 WHERE event_id = ?", (event_id,))
+    def latest_open_dead_letter(self, event_id: str) -> tuple[int, str] | None:
+        row = self._db.execute(
+            "SELECT seq, raw FROM dead_letters WHERE event_id = ? AND resolved = 0"
+            " ORDER BY seq DESC LIMIT 1",
+            (event_id,),
+        ).fetchone()
+        return None if row is None else (int(row["seq"]), str(row["raw"]))
+
+    def resolve_dead_letter(self, seq: int) -> None:
+        self._db.execute("UPDATE dead_letters SET resolved = 1 WHERE seq = ?", (seq,))
 
     def open_dead_letters(self) -> list[dict[str, Any]]:
         rows = self._db.execute(
-            "SELECT event_id, reason, attempts FROM dead_letters WHERE resolved = 0 ORDER BY seq"
+            "SELECT seq, event_id, reason, attempts FROM dead_letters"
+            " WHERE resolved = 0 ORDER BY seq"
         ).fetchall()
         return [dict(r) for r in rows]
 

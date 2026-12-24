@@ -25,17 +25,21 @@ uv run python -m fdai_integration --db $DB replay evt-001   # already applied: r
 uv run python -m fdai_integration --db $DB replay evt-bad   # still invalid: stays dead-lettered
 ```
 
-Expected from the sample file: `evt-001` applied then duplicate, `evt-bad` dead-lettered (missing `document_version`), `evt-003` applied, `evt-002` stale (version 2 arrives after 3). Run `submit` again after a restart and every event reports duplicate or stale.
+Output is one JSON object per line. Expected from the sample file: `evt-001` applied then duplicate, `evt-bad` dead-lettered (missing `document_version`), `evt-003` applied, `evt-002` stale (version 2 arrives after 3). Run `submit` again after a restart and every event reports duplicate or stale.
 
-Replay re-runs the stored original message by event ID through the same path as first delivery, so an applied event is never applied twice. A dead letter caused by a transient failure succeeds on replay once the destination recovers. Replay of an invalid event fails again; fixing and resubmitting a corrected message is not built. Events with no usable ID (for example malformed JSON) are dead-lettered but cannot be replayed by ID.
+Replay re-runs a stored message by event ID through the same path as first delivery, so an applied event is never applied twice. If the ID has an open dead letter, replay uses that dead letter's own payload and resolves only that row; otherwise it uses the first valid copy stored for the ID. A dead letter caused by a transient failure succeeds on replay once the destination recovers. Replay of an invalid event fails again; fixing and resubmitting a corrected message is not built. Events with no usable ID (for example malformed JSON) are dead-lettered but cannot be replayed by ID.
 
 ## Rules the code enforces
 
-- Schema: events are validated against `contracts/cloudevent.schema.json` (read only). Anything invalid, or any schema keyword the validator does not support, is rejected, never accepted.
-- Dedup: key is event ID plus document version. A repeat has no effect and is audited as `duplicate`.
-- Ordering: `document_version` must be a non-negative integer string and is compared numerically per document. A version equal to or lower than the stored one is `stale` and skipped. Events for one document must still arrive in some order, so a lost newer version is not detected.
-- Retry: transient destination errors retry up to 4 attempts with exponential backoff, full jitter and a 2 s cap, then dead-letter. Other errors dead-letter at once. The queue keeps draining.
+- Schema: `date-time` needs a timezone (RFC 3339) and only the `date-time` and `uri-reference` formats are supported. Events are validated against `contracts/cloudevent.schema.json` (read only). Anything invalid, or any schema keyword the validator does not support, is rejected, never accepted.
+- Dedup: key is event ID plus document version. A repeat with the same source, document and payload hash has no effect and is audited as `duplicate`. The same key with a different source, document or payload is dead-lettered as `id_payload_conflict`, never reported as a duplicate.
+- Ordering: `document_version` must be a non-negative integer string of at most 18 digits and is compared numerically per document. The contract types it as a free string, so this numeric rule is this slice's own interpretation, for the owner to confirm. A version equal to or lower than the stored one is `stale` and skipped, and the destination write itself refuses to move a document backwards. Events for one document must still arrive in some order, so a lost newer version is not detected.
+- Retry: transient destination errors retry up to 4 attempts with exponential backoff, full jitter and a 2 s cap, then dead-letter. Any other error from the destination dead-letters at once with the real event ID, so it can be replayed. Messages over 1 MiB, nesting too deep to parse, and event IDs with control characters are dead-lettered too. The queue keeps draining.
 - Atomicity: destination write, dedup mark and audit row commit in one SQLite transaction.
+
+## Data kept
+
+`dead_letters.raw` stores the full original event text (synthetic only here), except that a message over 1 MiB keeps only its first 1,024 characters. Dead-letter reasons hold the validation message, not event content. Delete the SQLite file to remove everything.
 
 ## Cleanup
 

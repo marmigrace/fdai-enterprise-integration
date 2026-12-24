@@ -52,7 +52,7 @@ The first slice will take one synthetic contract event through inbox, extraction
 ## Guardrails
 
 - Delivery is at-least-once with idempotent consumers. Never claim exactly-once.
-- Deduplicate by event ID plus document version, with optimistic concurrency.
+- Deduplicate by event ID plus document version. The local slice also refuses to write an older version over a newer one inside the destination write (a version check, not full optimistic concurrency).
 - Bounded exponential retry with jitter, dead-letter inspection and replay.
 - Correlation and causation IDs on every record.
 - Synthetic contract records only. Entra ID and managed identities in Azure, secrets in Key Vault.

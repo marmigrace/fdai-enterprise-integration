@@ -6,6 +6,7 @@ it does not understand makes validation fail closed instead of being ignored.
 """
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,13 @@ from typing import Any
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "contracts" / "cloudevent.schema.json"
 
 _TYPES: dict[str, type] = {"string": str, "object": dict}
-_ANNOTATIONS = {"$schema", "title", "format"}
-_KEYWORDS = _ANNOTATIONS | {"type", "required", "properties", "const", "minLength"}
+_ANNOTATIONS = {"$schema", "title"}
+_KEYWORDS = _ANNOTATIONS | {"format", "type", "required", "properties", "const", "minLength"}
+_FORMATS = {"date-time", "uri-reference"}
+# RFC 3339 date-time: a timezone is mandatory, so naive and basic-format values fail.
+_DATE_TIME = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$", re.ASCII
+)
 
 
 class SchemaError(ValueError):
@@ -32,6 +38,8 @@ def validate(instance: Any, schema: dict[str, Any], where: str = "$") -> None:
     unknown = set(schema) - _KEYWORDS
     if unknown:
         raise SchemaError(f"{where}: unsupported schema keywords {sorted(unknown)}")
+    if "format" in schema and schema["format"] not in _FORMATS:
+        raise SchemaError(f"{where}: unsupported format {schema['format']!r}")
     if "const" in schema and instance != schema["const"]:
         raise SchemaError(f"{where}: must equal {schema['const']!r}")
     if "type" in schema:
@@ -45,6 +53,8 @@ def validate(instance: Any, schema: dict[str, Any], where: str = "$") -> None:
             raise SchemaError(f"{where}: too short")
         if schema.get("format") == "date-time":
             try:
+                if not _DATE_TIME.match(instance):
+                    raise ValueError(instance)
                 datetime.fromisoformat(instance)
             except ValueError as exc:
                 raise SchemaError(f"{where}: not a date-time") from exc
