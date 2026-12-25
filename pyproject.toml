@@ -3,6 +3,7 @@ name = "fdai-enterprise-integration"
 version = "0.1.0"
 description = "Reliable synthetic contract-event processing and replay (local, at-least-once)."
 requires-python = ">=3.12,<3.13"
+license = "MIT"
 dependencies = []
 
 [dependency-groups]
