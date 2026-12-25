@@ -1,4 +1,4 @@
-"""SQLite state: inbox, dedup, destination, dead letters and audit.
+"""SQLite state: inbox, dedup, destination, reviews, dead letters and audit.
 
 Every state change that must happen together runs in one transaction, so a crash
 leaves either all of it or none of it.
@@ -24,6 +24,11 @@ CREATE TABLE IF NOT EXISTS destination (
 CREATE TABLE IF NOT EXISTS dead_letters (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT, raw TEXT NOT NULL,
     reason TEXT NOT NULL, attempts INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS reviews (
+    review_id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL,
+    document_version INTEGER NOT NULL, source TEXT NOT NULL, document_id TEXT NOT NULL,
+    payload_hash TEXT NOT NULL, raw TEXT NOT NULL, fields TEXT NOT NULL, confidence REAL,
+    status TEXT NOT NULL DEFAULT 'open', UNIQUE (event_id, document_version));
 CREATE TABLE IF NOT EXISTS audit (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT, step TEXT NOT NULL,
     detail TEXT NOT NULL);
@@ -119,6 +124,84 @@ class Store:
         with self._tx():
             self._mark(key, "stale", f"{key.document_id}@{key.version} behind {current}")
 
+    # reviews ---------------------------------------------------------------
+    def hold(
+        self,
+        key: "EventKey",
+        raw: str,
+        fields: dict[str, str],
+        confidence: float | None,
+        threshold: float,
+    ) -> None:
+        shown = "invalid" if confidence is None else f"{confidence:.6g}"
+        with self._tx():
+            self._db.execute(
+                "INSERT INTO reviews (event_id, document_version, source, document_id,"
+                " payload_hash, raw, fields, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    key.event_id,
+                    key.version,
+                    key.source,
+                    key.document_id,
+                    key.payload_hash,
+                    raw,
+                    dumps(fields),
+                    confidence,
+                ),
+            )
+            self.audit(key.event_id, "held", f"confidence={shown} threshold={threshold:g}")
+
+    def review(self, review_id: int) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = self._db.execute(
+            "SELECT * FROM reviews WHERE review_id = ?", (review_id,)
+        ).fetchone()
+        return row
+
+    def review_for(self, event_id: str, version: int) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = self._db.execute(
+            "SELECT * FROM reviews WHERE event_id = ? AND document_version = ?",
+            (event_id, version),
+        ).fetchone()
+        return row
+
+    def open_reviews(self) -> list[dict[str, Any]]:
+        rows = self._db.execute(
+            "SELECT review_id, event_id, document_id, document_version, fields, confidence"
+            " FROM reviews WHERE status = 'open' ORDER BY review_id"
+        ).fetchall()
+        return [{**dict(r), "fields": json.loads(r["fields"])} for r in rows]
+
+    def _close_review(self, review_id: int, status: str) -> sqlite3.Row | None:
+        """Close an open review and return it, or return None if it was not open."""
+        cur = self._db.execute(
+            "UPDATE reviews SET status = ? WHERE review_id = ? AND status = 'open'",
+            (status, review_id),
+        )
+        return self.review(review_id) if cur.rowcount == 1 else None
+
+    def approve_review(self, review_id: int, reviewer: str) -> None:
+        """Record the approval. Does nothing if the review is not open."""
+        with self._tx():
+            row = self._close_review(review_id, "approved")
+            if row is not None:
+                self.audit(row["event_id"], "approved", f"reviewer={reviewer}")
+
+    def reject_review(self, review_id: int, reviewer: str) -> bool:
+        """Reject and mark the event processed, so no path can deliver it later."""
+        with self._tx():
+            row = self._close_review(review_id, "rejected")
+            if row is None:
+                return False
+            key = EventKey(
+                row["event_id"],
+                row["document_version"],
+                row["source"],
+                row["document_id"],
+                row["payload_hash"],
+            )
+            self._mark(key, "rejected", f"reviewer={reviewer}")
+            return True
+
     def dead_letter(self, event_id: str | None, raw: str, reason: str, attempts: int) -> None:
         with self._tx():
             self._db.execute(
@@ -134,6 +217,13 @@ class Store:
             (event_id,),
         ).fetchone()
         return None if row is None else (int(row["seq"]), str(row["raw"]))
+
+    def open_dead_letters_for(self, event_id: str, raw: str) -> list[int]:
+        rows = self._db.execute(
+            "SELECT seq FROM dead_letters WHERE event_id = ? AND raw = ? AND resolved = 0",
+            (event_id, raw),
+        ).fetchall()
+        return [int(r["seq"]) for r in rows]
 
     def resolve_dead_letter(self, seq: int) -> None:
         self._db.execute("UPDATE dead_letters SET resolved = 1 WHERE seq = ?", (seq,))

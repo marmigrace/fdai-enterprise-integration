@@ -1,0 +1,2 @@
+{"specversion":"1.0","id":"evt-clear","source":"/synthetic/source","type":"contract.received","time":"2026-12-25T10:00:00Z","data":{"document_id":"doc-C","document_version":"1","text":"Title: Synthetic supply agreement\nParty: Example Pty Ltd\nEffective: 2026-07-01"}}
+{"specversion":"1.0","id":"evt-unsure","source":"/synthetic/source","type":"contract.received","time":"2026-12-25T10:01:00Z","data":{"document_id":"doc-D","document_version":"1","text":"Title: Synthetic lease\nThe other details are smudged."}}

@@ -1,4 +1,4 @@
-"""Event processing: validate, deduplicate, order, retry, dead-letter, replay.
+"""Event processing: validate, deduplicate, order, review, retry, dead-letter, replay.
 
 Delivery is at-least-once. The effect on the destination is idempotent, which is
 not the same thing as exactly-once delivery.
@@ -8,13 +8,17 @@ import json
 import queue
 import random
 import re
+import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from fdai_integration.extraction import Extraction, stub_extract
 from fdai_integration.schema import SchemaError, load_schema, validate
 from fdai_integration.store import EventKey, Store, payload_hash
+
+SAMPLE_REVIEW_THRESHOLD = 0.80  # a sample value, not advice
 
 
 class TransientError(Exception):
@@ -25,12 +29,20 @@ class UnknownEventError(KeyError):
     """No stored event has this ID."""
 
 
+class UnknownReviewError(KeyError):
+    """No review has this ID."""
+
+
+class InvalidReviewerError(ValueError):
+    """The reviewer name is blank, too long or not printable."""
+
+
 @dataclass(frozen=True)
 class Result:
-    outcome: str  # applied | duplicate | stale | dead_lettered
+    outcome: str  # applied | duplicate | stale | held | rejected | already_decided | dead_lettered
     event_id: str | None
     attempts: int = 0
-    original_outcome: str | None = None  # set when outcome is duplicate
+    original_outcome: str | None = None  # set for duplicate and already_decided
 
 
 @dataclass(frozen=True)
@@ -48,6 +60,8 @@ class Processor:
         retry: RetryPolicy = RetryPolicy(),
         sleep: Callable[[float], None] = time.sleep,
         rng: random.Random | None = None,
+        extract: Callable[[dict[str, Any]], Extraction | None] = stub_extract,
+        review_threshold: float = SAMPLE_REVIEW_THRESHOLD,
     ) -> None:
         self.store = store
         self._deliver = deliver or (lambda _event: None)
@@ -56,6 +70,10 @@ class Processor:
         self._rng = rng or random.Random(0)
         if retry.max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
+        if _confidence(review_threshold) is None:
+            raise ValueError("review_threshold must be from 0 to 1")
+        self._extract = extract
+        self._threshold = review_threshold
         self._schema = load_schema()
         self._queue: queue.Queue[str] = queue.Queue()
 
@@ -111,20 +129,35 @@ class Processor:
 
         seen = self.store.processed_row(event_id, version)
         if seen is not None:
-            if (seen["source"], seen["document_id"], seen["payload_hash"]) != (
-                key.source,
-                key.document_id,
-                key.payload_hash,
-            ):
+            if not _same_payload(seen, key):
                 return self._reject(event_id, raw, "id_payload_conflict")
             outcome = str(seen["outcome"])
             self.store.audit(event_id, "duplicate", f"original={outcome}")
             return Result("duplicate", event_id, original_outcome=outcome)
 
+        review = self.store.review_for(event_id, version)
+        if review is not None:
+            if not _same_payload(review, key):
+                return self._reject(event_id, raw, "id_payload_conflict")
+            if review["status"] == "open":
+                self.store.audit(event_id, "still_held")
+                return Result("held", event_id)
+
         current = self.store.destination_version(document_id)
         if current is not None and version <= current:
             self.store.skip_stale(key, current)
             return Result("stale", event_id)
+
+        if review is None:  # an approved event is not scored again
+            try:
+                extraction = self._extract(event)
+            except Exception as exc:
+                return self._reject(event_id, raw, f"extract_error:{type(exc).__name__}")
+            if extraction is not None:
+                confidence = _confidence(extraction.confidence)
+                if confidence is None or confidence < self._threshold:
+                    self.store.hold(key, raw, extraction.fields, confidence, self._threshold)
+                    return Result("held", event_id)
 
         for attempt in range(1, self._retry.max_attempts + 1):
             try:
@@ -152,6 +185,43 @@ class Processor:
         self.store.dead_letter(event_id, raw, reason, attempts)
         return Result("dead_lettered", event_id, attempts)
 
+    # review --------------------------------------------------------------
+    def approve(self, review_id: int, reviewer: str) -> Result:
+        """Approve a held event and deliver it.
+
+        The approval is stored before delivery. If delivery then fails, or the process stops,
+        approving again or replaying the event carries on without a second review.
+        """
+        _check_reviewer(reviewer)
+        self.store.approve_review(review_id, reviewer)
+        row = self._review(review_id)
+        event_id, raw = row["event_id"], row["raw"]
+        outcome = self.store.processed_outcome(event_id, row["document_version"])
+        if outcome is not None:
+            return Result("already_decided", event_id, original_outcome=outcome)
+        earlier_failures = self.store.open_dead_letters_for(event_id, raw)
+        result = self.process(raw)
+        for seq in earlier_failures:
+            self.store.resolve_dead_letter(seq)
+        return result
+
+    def reject(self, review_id: int, reviewer: str) -> Result:
+        """Reject a held event, so it is never delivered."""
+        _check_reviewer(reviewer)
+        rejected = self.store.reject_review(review_id, reviewer)
+        row = self._review(review_id)
+        event_id = row["event_id"]
+        if rejected:
+            return Result("rejected", event_id)
+        outcome = self.store.processed_outcome(event_id, row["document_version"])
+        return Result("already_decided", event_id, original_outcome=outcome or "approved")
+
+    def _review(self, review_id: int) -> sqlite3.Row:
+        row = self.store.review(review_id)
+        if row is None:
+            raise UnknownReviewError(review_id)
+        return row
+
     # replay --------------------------------------------------------------
     def replay(self, event_id: str) -> Result:
         """Re-run a stored event by ID. Dedup guarantees an applied event is not applied twice.
@@ -171,6 +241,7 @@ class Processor:
 
 
 MAX_RAW_BYTES = 1024 * 1024
+MAX_REVIEWER_CHARS = 100
 TRUNCATED_CHARS = 1024
 MAX_ID_CHARS = 256
 MAX_VERSION_DIGITS = 18  # keeps the value inside SQLite's signed 64-bit integer
@@ -181,6 +252,26 @@ def _find_id(raw: str) -> str | None:
     """Best-effort event ID from text that would not parse, so the dead letter is replayable."""
     match = _ID_IN_TEXT.search(raw)
     return match.group(1) if match else None
+
+
+def _same_payload(row: sqlite3.Row, key: EventKey) -> bool:
+    return (row["source"], row["document_id"], row["payload_hash"]) == (
+        key.source,
+        key.document_id,
+        key.payload_hash,
+    )
+
+
+def _confidence(value: Any) -> float | None:
+    """The value as a float if it is a number from 0 to 1, otherwise None. NaN gives None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if 0 <= value <= 1 else None
+
+
+def _check_reviewer(name: str) -> None:
+    if not name.strip() or len(name) > MAX_REVIEWER_CHARS or not name.isprintable():
+        raise InvalidReviewerError(f"reviewer: must be 1-{MAX_REVIEWER_CHARS} printable characters")
 
 
 def _storable(text: str) -> bool:

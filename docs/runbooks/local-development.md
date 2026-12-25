@@ -13,7 +13,7 @@ python3 scripts/check.py
 
 ## Run and replay (FDAI-06)
 
-State lives in one SQLite file (inbox, dedup marks, simulated destination, dead letters, audit). Run from the repository root:
+State lives in one SQLite file (inbox, dedup marks, simulated destination, reviews, dead letters, audit). Run from the repository root:
 
 ```sh
 export PYTHONPATH=src
@@ -29,6 +29,27 @@ Output is one JSON object per line. Expected from the sample file: `evt-001` app
 
 Replay re-runs a stored message by event ID through the same path as first delivery, so an applied event is never applied twice. If the ID has an open dead letter, replay uses that dead letter's own payload and resolves only that row; otherwise it uses the first valid copy stored for the ID. A dead letter caused by a transient failure succeeds on replay once the destination recovers. Replay of an invalid event fails again; fixing and resubmitting a corrected message is not built. Events with no usable ID (for example malformed JSON) are dead-lettered but cannot be replayed by ID.
 
+## Review a low-confidence event
+
+An event can carry synthetic document text in `data.text`. A local stub reads the `Title:`, `Party:` and `Effective:` lines from it. Its confidence score is the share of those three fields it finds. No model is called. An event that scores below the threshold is held and is not delivered until someone approves it.
+
+```sh
+uv run python -m fdai_integration --db $DB submit tests/fixtures/review-events.jsonl
+uv run python -m fdai_integration --db $DB reviews
+uv run python -m fdai_integration --db $DB approve 1 --reviewer "Sample Reviewer"
+uv run python -m fdai_integration --db $DB reject 1 --reviewer "Sample Reviewer"   # already decided: no effect
+```
+
+Expected from a new state file: `evt-clear` applied and `evt-unsure` held as review 1. The approval reports applied, and the rejection reports `already_decided`.
+
+- The default threshold is 0.80. It is a sample value, not advice. To change it, put `--review-threshold` before the command, with a value from 0 to 1. A score equal to the threshold is delivered.
+- A score that is missing, not a number or outside 0 to 1 is held. If the extractor itself fails, the event is dead-lettered.
+- An event with no `data.text` has nothing to extract, so it is delivered without a review.
+- An approval is final and is stored before delivery. If delivery then fails, approve again or replay the event. It does not need a second review.
+- A rejection is final. Sending or replaying the event again reports a duplicate with the original outcome `rejected`.
+- If a newer version was delivered while the event was held, approving it reports `stale` and delivers nothing.
+- The audit trail records the hold with its score and threshold, the decision with the reviewer's name, and the result. The name is whatever was typed. It is not checked, so it does not prove who made the decision.
+
 ## Rules the code enforces
 
 - Schema: `date-time` needs a timezone (RFC 3339) and only the `date-time` and `uri-reference` formats are supported. Events are validated against `contracts/cloudevent.schema.json` (read only). Anything invalid, or any schema keyword the validator does not support, is rejected, never accepted.
@@ -41,14 +62,14 @@ Replay re-runs a stored message by event ID through the same path as first deliv
 
 - A crash between the destination call and the SQLite commit means the event is delivered again on restart or replay. This is at-least-once delivery. The destination effect is idempotent, but the call itself can repeat.
 - No multi-process or multi-thread concurrency. One process owns the SQLite file.
-- `dead_letters`, `audit` and `inbox` grow without limit: no retention, no cap. Delete the SQLite file to reset.
+- `reviews`, `dead_letters`, `audit` and `inbox` grow without limit: no retention, no cap. Delete the SQLite file to reset.
 - The same event ID reused at a different document version is treated as a new event. The owner confirmed this rule on 2026-12-26. It is looser than CloudEvents, where `id` plus `source` is unique.
 - The contract does not define numeric version ordering. The owner confirmed it for this slice on 2026-12-26.
 - A lost newer version is not detected, corrected-message replay is not built, and events with no usable ID cannot be replayed by ID.
 
 ## Data kept
 
-`dead_letters.raw` stores the full original event text (synthetic only here), except that a message over 1 MiB keeps only its first 1,024 characters. Dead-letter reasons hold the validation message, not event content. Delete the SQLite file to remove everything.
+`dead_letters.raw` stores the full original event text (synthetic only here), except that a message over 1 MiB keeps only its first 1,024 characters. `reviews` stores the full event text and the extracted fields, and keeps them after the decision. The audit trail stores reviewer names but no document text. Dead-letter reasons hold the validation message, not event content. Delete the SQLite file to remove everything.
 
 ## Cleanup
 
