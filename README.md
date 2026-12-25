@@ -53,6 +53,7 @@ The first slice will take one synthetic contract event through inbox, extraction
 
 - Delivery is at-least-once with idempotent consumers. Never claim exactly-once.
 - Deduplicate by event ID plus document version. The local slice also refuses to write an older version over a newer one inside the destination write (a version check, not full optimistic concurrency).
+- Document versions compare as numbers, so version 10 is newer than 9. The same event ID at a different version is a new event. The owner confirmed both rules on 2026-12-26.
 - Bounded exponential retry with jitter, dead-letter inspection and replay.
 - Correlation and causation IDs on every record.
 - Synthetic contract records only. Entra ID and managed identities in Azure, secrets in Key Vault.
