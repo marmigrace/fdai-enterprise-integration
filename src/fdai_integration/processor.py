@@ -202,7 +202,7 @@ def _version(value: Any) -> int:
     """Order versions as non-negative integers of at most 18 digits.
 
     The contract types document_version as a free string. Numeric ordering is this slice's own
-    interpretation of it, for the owner to confirm. Anything else is rejected, never guessed.
+    interpretation of it, confirmed by the owner. Anything else is rejected, never guessed.
     """
     if (
         not isinstance(value, str)
