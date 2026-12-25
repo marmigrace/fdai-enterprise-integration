@@ -16,7 +16,7 @@
 
 **Status:** Active. The first slice works locally: it takes synthetic contract events through validation, deduplication, review and delivery, with retry, replay and an audit trail. The extraction step is a stub and the destination is simulated. Service Bus, PostgreSQL, transformation and Azure are not built.
 
-*Where it's heading:* a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow. For 20-odd years I've been the person who gets called when two systems refuse to talk to each other. This is me writing the patterns down.
+*Where it's heading:* a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow. Since 2009 I've been the person who gets called when two systems refuse to talk to each other. This is me writing the patterns down.
 
 ## Contents
 
