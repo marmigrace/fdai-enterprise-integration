@@ -140,7 +140,9 @@ Report a suspected vulnerability privately, as [SECURITY.md](SECURITY.md) descri
 
 ## Licence
 
-Released under the [MIT License](LICENSE).
+The code and documentation are released under the [MIT License](LICENSE).
+
+The artwork is not. The portrait (`assets/readme/avatar.png`, and where it appears in the two hero banners) and the dog sticker (`assets/readme/obie-and-yuki.png`) are all rights reserved, so please leave them out of anything you reuse.
 
 ## Part of the Forward-Deployed AI Lab
 
