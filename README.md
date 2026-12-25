@@ -14,23 +14,25 @@
 
 **Classic enterprise integration patterns for events, routing, transformation and reliable delivery, with an audit trail.**
 
-It's heading towards a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow. For 20-odd years I've been the person who gets called when two systems refuse to talk to each other. This is me writing the patterns down.
+**Status:** Active. The first slice works locally: it takes synthetic contract events through validation, deduplication, review and delivery, with retry, replay and an audit trail. The extraction step is a stub and the destination is simulated. Service Bus, PostgreSQL, transformation and Azure are not built.
 
-**Status:** Active. The architecture and contracts are a proposal. One local slice is implemented and tested: reliable processing and replay of synthetic contract events (FDAI-06). Extraction, manual review, transformation, Service Bus, PostgreSQL and Azure are not built.
+The target organisation is `forward-deployed-ai-lab` and the current owner is `marmigrace`.
 
-The target organisation is `forward-deployed-ai-lab` and the current owner is `marmigrace`. Everything below, except the slice described under Getting started, is a plan.
+*Where it's heading:* a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow. For 20-odd years I've been the person who gets called when two systems refuse to talk to each other. This is me writing the patterns down.
 
 ## Contents
 
 - [Why this exists](#why-this-exists)
-- [How it will work](#how-it-will-work)
+- [How it works](#how-it-works)
 - [Guardrails](#guardrails)
-- [Planned stack](#planned-stack)
+- [Stack](#stack)
 - [Roadmap](#roadmap)
 - [Getting started](#getting-started)
 - [Repository map](#repository-map)
 - [Under the hood](#under-the-hood)
+- [Checks](#checks)
 - [Contributing](#contributing)
+- [Security](#security)
 - [Licence](#licence)
 - [Part of the Forward-Deployed AI Lab](#part-of-the-forward-deployed-ai-lab)
 
@@ -38,72 +40,94 @@ The target organisation is `forward-deployed-ai-lab` and the current owner is `m
 
 Integration demos usually pretend messages arrive exactly once and in order. Real ones don't. Events repeat, arrive late and fail halfway. The extraction step is sometimes unsure.
 
-This project will assume at-least-once delivery and make every consumer idempotent. It will route low-confidence extraction to a person and keep a complete audit trail from inbox to destination.
+This project assumes every event can arrive more than once, and makes sure a repeat has no further effect. When extraction is unsure, a person decides. An audit trail records what happened to each event.
 
-## How it will work
+## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/diagrams/readme-flow-dark.excalidraw.svg">
   <img alt="Flow from left to right: validate the CloudEvent, persist it to the inbox and publish to Service Bus, then extract and validate. If confidence is low, a person reviews it before transform. If not, it goes straight to transform. Then it is delivered idempotently with an audit record." src="./docs/diagrams/readme-flow-light.excalidraw.svg">
 </picture>
 
-The first slice will take one synthetic contract event through inbox, extraction, confidence review, transformation, destination API and audit. It will add duplicate, out-of-order, dead-letter and destination-failure tests.
+The diagram shows the full design. This is what exists today:
+
+| Step | Today | Planned |
+|---|---|---|
+| Receive | JSON events from a file, checked against the contract | A webhook |
+| Queue | In process | Azure Service Bus |
+| Store | One SQLite file | PostgreSQL |
+| Duplicates and order | A repeat has no effect. An older version never replaces a newer one | |
+| Extract | A stub that looks for three labelled lines and scores what it finds | Real extraction |
+| Review | A low score waits for someone to approve or reject it on the command line | A review screen, with reviewers who sign in |
+| Transform | | Mapping to the destination's format |
+| Deliver | To a simulated destination, with up to four attempts | A destination API |
+| Failures | Kept in a dead-letter list and replayed by event ID | |
 
 ## Guardrails
 
 - Delivery is at-least-once with idempotent consumers. Never claim exactly-once.
-- Deduplicate by event ID plus document version. The local slice also refuses to write an older version over a newer one inside the destination write (a version check, not full optimistic concurrency).
-- Document versions compare as numbers, so version 10 is newer than 9. The same event ID at a different version is a new event. The owner confirmed both rules on 2026-12-26.
-- Bounded exponential retry with jitter, dead-letter inspection and replay.
-- Correlation and causation IDs on every record.
-- Synthetic contract records only. Entra ID and managed identities in Azure, secrets in Key Vault.
+- An event is identified by its ID and document version. Versions compare as numbers, so 10 is newer than 9.
+- An event that scores below the threshold is never delivered without approval. The 0.80 default is a sample value.
+- An event with no document text skips review, because there is nothing to score.
+- The reviewer's name is typed, not checked. It doesn't prove who decided.
+- Synthetic contract records only.
 
-## Planned stack
+## Stack
 
-Python 3.12, Azure Functions, FastAPI simulators, Service Bus, PostgreSQL, CloudEvents 1.0, JSON Schema, Bicep and Docker Compose.
+**In use:** Python 3.12, uv, SQLite, pytest, Ruff and mypy. The slice has no runtime dependencies. Events follow CloudEvents 1.0 and JSON Schema.
+
+**Planned:** Azure Functions, FastAPI simulators, Service Bus, PostgreSQL, OpenTelemetry, Entra ID, Key Vault, Bicep and Docker Compose.
 
 ## Roadmap
 
-| | Milestone |
-|---|---|
-| **M1** | Review architecture/contracts: approve CloudEvent schema, database records, idempotency/version rules, trust boundaries, and ADRs |
-| **M2** | Local foundation: configure Functions, Compose, PostgreSQL, broker abstraction, CI/security gates, synthetic fixtures, and runbooks |
-| **M3** | First slice: receive one event; persist inbox; extract/validate; route confidence failure; transform; deliver idempotently; audit. Add duplicate, out-of-order, DLQ/replay, and destination-failure tests |
-| **M4** | Azure deployment: Service Bus/Bicep, identity, telemetry, historical batch migration, and operational procedures. Report limits honestly |
+| | Milestone | State |
+|---|---|---|
+| **M1** | Event schema, database records, idempotency rules, trust boundaries and ADRs | Written. The ADRs are still marked Proposed |
+| **M2** | Local foundation: Functions, PostgreSQL, broker, CI gates, fixtures and runbooks | CI, the fixtures and the runbook are built. The rest is planned |
+| **M3** | First slice: one event from inbox to audited delivery, with failure tests | Built with a stub extractor and a simulated destination. Transformation is planned |
+| **M4** | Azure deployment, identity, telemetry and batch migration | Planned |
 
 The full breakdown is in the [milestones](docs/roadmap/milestones.md).
 
 ## Getting started
 
-One slice runs locally with no services: an in-process queue and a SQLite file. It validates events against the contract, deduplicates by event ID plus document version, applies newer versions only, retries a failing destination with bounded backoff, sends bad events to a dead-letter table, and replays by event ID.
+You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 and the pinned dependencies for you. After that, the slice runs offline and keeps its state in one local file, `local-state.sqlite3`.
 
 ```sh
-uv sync
-PYTHONPATH=src uv run python -m fdai_integration --db local-state.sqlite3 submit tests/fixtures/events.jsonl
-PYTHONPATH=src uv run python -m fdai_integration --db local-state.sqlite3 dead-letters
-PYTHONPATH=src uv run python -m fdai_integration --db local-state.sqlite3 replay evt-001
-uv run pytest
+uv sync --all-extras
+export PYTHONPATH=src
+uv run python -m fdai_integration submit tests/fixtures/events.jsonl
 ```
 
-The [local development](docs/runbooks/local-development.md) runbook has the detail, the limits and cleanup. Everything else is still a proposal, so start by reading. The repository map links the architecture, ADRs, contracts, threat model and milestones. Review them before implementing.
+The five sample events show each path: applied, duplicate, dead-lettered, applied and stale.
 
-Run focused tests with `make test`. The Compose and PostgreSQL parts are for later milestones.
+Next, send two events with document text, then approve the one that is held:
+
+```sh
+uv run python -m fdai_integration submit tests/fixtures/review-events.jsonl
+uv run python -m fdai_integration reviews
+uv run python -m fdai_integration approve 1 --reviewer "Sample Reviewer"
+```
+
+The [local development runbook](docs/runbooks/local-development.md) covers replay, rejection, the review threshold, the known limits and cleanup.
 
 ## Repository map
 
 | Read | Why |
 |---|---|
+| [`src/fdai_integration/`](src/fdai_integration/) and [`tests/`](tests/) | The processor, the command line and their tests |
+| [`tests/fixtures/`](tests/fixtures/) | The synthetic events |
 | [Solution overview](docs/architecture/solution-overview.md) | Goal, components, data flow and boundaries |
 | [Architecture decisions](docs/adr/) | Language, persistence, deployment, observability, contracts |
-| Contracts | [`cloudevent.schema.json`](contracts/cloudevent.schema.json), [`openapi.yaml`](contracts/openapi.yaml) |
+| Contracts | [`cloudevent.schema.json`](contracts/cloudevent.schema.json), which every event is checked against, and [`openapi.yaml`](contracts/openapi.yaml), a proposal |
 | [Threat model](docs/threat-model/README.md) | Trust boundaries and risks |
 | [Case study requirements](docs/case-study/README.md) | What a published case study must show |
-| Runbooks | [local development](docs/runbooks/local-development.md) |
+| [Local development](docs/runbooks/local-development.md) | How to run the slice, and its limits |
 | [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md) | How to propose changes and report issues |
 
 ## Under the hood
 
-Five design decisions are already written down as proposed ADRs:
+Five design decisions are written down as proposed ADRs. Most of what they describe isn't built yet:
 
 | Decision | What was chosen |
 |---|---|
@@ -113,19 +137,29 @@ Five design decisions are already written down as proposed ADRs:
 | [Observability](docs/adr/0004-observability.md) | OpenTelemetry and structured logs with event, correlation, causation and trace IDs, attempt/outcome metadata |
 | [Event/API contracts](docs/adr/0005-contracts.md) | CloudEvents 1.0, JSON Schema, OpenAPI 3.1 |
 
-The quality gates already in `.github/workflows/` are CI, CodeQL code scanning, container image scanning and a release workflow. Most jobs only do real work once code exists. A dev container, Docker Compose file and `.env.example` are ready for local development.
+## Checks
+
+```sh
+python3 scripts/check.py
+```
+
+This checks local Markdown links, lint, types and tests. CI repeats the lint, type and test steps on every pull request, and adds a dependency audit and a secret scan. CodeQL and container scanning are started by hand.
 
 ## Contributing
 
-Changes start with an issue. Open a pull request that closes it, and run `make lint typecheck test` before you push. Read [AGENTS.md](AGENTS.md) for the agent instructions and [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules. To report a suspected vulnerability, follow [SECURITY.md](SECURITY.md).
+This is a solo-maintained repository. Raise an issue first, then open a pull request that closes it. Read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md) before you start.
+
+## Security
+
+Report a suspected vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licence
 
-No licence is granted. All rights reserved.
+Released under the [MIT License](LICENSE).
 
 ## Part of the Forward-Deployed AI Lab
 
-Nine small, honest projects that show how AI gets deployed inside an enterprise.
+Nine small, honest projects that show how AI gets deployed inside an enterprise: governed, measured and safe to run.
 
 | | Project | What it shows |
 |---|---|---|
