@@ -16,8 +16,6 @@
 
 **Status:** Active. The first slice works locally: it takes synthetic contract events through validation, deduplication, review and delivery, with retry, replay and an audit trail. The extraction step is a stub and the destination is simulated. Service Bus, PostgreSQL, transformation and Azure are not built.
 
-The target organisation is `forward-deployed-ai-lab` and the current owner is `marmigrace`.
-
 *Where it's heading:* a reference implementation of event-driven enterprise integration (channels, routers, translators, idempotent receivers and dead-letter handling) for a contract workflow. For 20-odd years I've been the person who gets called when two systems refuse to talk to each other. This is me writing the patterns down.
 
 ## Contents
@@ -29,7 +27,6 @@ The target organisation is `forward-deployed-ai-lab` and the current owner is `m
 - [Roadmap](#roadmap)
 - [Getting started](#getting-started)
 - [Repository map](#repository-map)
-- [Under the hood](#under-the-hood)
 - [Checks](#checks)
 - [Contributing](#contributing)
 - [Security](#security)
@@ -118,24 +115,12 @@ The [local development runbook](docs/runbooks/local-development.md) covers repla
 | [`src/fdai_integration/`](src/fdai_integration/) and [`tests/`](tests/) | The processor, the command line and their tests |
 | [`tests/fixtures/`](tests/fixtures/) | The synthetic events |
 | [Solution overview](docs/architecture/solution-overview.md) | Goal, components, data flow and boundaries |
-| [Architecture decisions](docs/adr/) | Language, persistence, deployment, observability, contracts |
+| [Architecture decisions](docs/adr/) | Proposed decisions on language, persistence, deployment, observability and contracts |
 | Contracts | [`cloudevent.schema.json`](contracts/cloudevent.schema.json), which every event is checked against, and [`openapi.yaml`](contracts/openapi.yaml), a proposal |
 | [Threat model](docs/threat-model/README.md) | Trust boundaries and risks |
 | [Case study requirements](docs/case-study/README.md) | What a published case study must show |
 | [Local development](docs/runbooks/local-development.md) | How to run the slice, and its limits |
 | [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md) | How to propose changes and report issues |
-
-## Under the hood
-
-Five design decisions are written down as proposed ADRs. Most of what they describe isn't built yet:
-
-| Decision | What was chosen |
-|---|---|
-| [Language and framework](docs/adr/0001-language-framework.md) | Python 3.12, Azure Functions current programming model, FastAPI simulators, Pydantic and `uv` |
-| [Persistence](docs/adr/0002-persistence.md) | PostgreSQL 16+ for inbox/outbox, contract versions, attempts, reviews and audit |
-| [Deployment](docs/adr/0003-deployment.md) | Docker Compose with local PostgreSQL and broker abstraction |
-| [Observability](docs/adr/0004-observability.md) | OpenTelemetry and structured logs with event, correlation, causation and trace IDs, attempt/outcome metadata |
-| [Event/API contracts](docs/adr/0005-contracts.md) | CloudEvents 1.0, JSON Schema, OpenAPI 3.1 |
 
 ## Checks
 
