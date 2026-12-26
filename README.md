@@ -34,9 +34,15 @@
 
 ## Why this exists
 
+I started in integration in 2009 with no integration experience. One of the first shared parts I built sorted errors into two piles: worth trying again, and not worth trying again.
+
+The tools have changed since then. The question hasn't. This project is that question, with an audit trail.
+
 Integration demos usually pretend messages arrive exactly once and in order. Real ones don't. Events repeat, arrive late and fail halfway. The extraction step is sometimes unsure.
 
 This project assumes every event can arrive more than once, and makes sure a repeat has no further effect. When extraction is unsure, a person decides. An audit trail records what happened to each event.
+
+**What it shows:** event-driven design, safe repeats, retries and replay.
 
 ## How it works
 
