@@ -34,7 +34,7 @@
 
 ## Why this exists
 
-I started in integration in 2009 with no integration experience. One of the first shared parts I built sorted errors into two piles: worth trying again, and not worth trying again.
+I started in integration with no integration experience. One of the first shared parts I built sorted errors into two piles: worth trying again, and not worth trying again.
 
 The tools have changed since then. The question hasn't. This project is that question, with an audit trail.
 
